@@ -82,7 +82,7 @@ BULLET_LIBRARY = {
 LAM_REF_T_C, LAM_REF_P_KPA = 15.0, 101.325   # atmosphere of the library's lam
 # Other names accepted for bullet.caliber
 # Project limits (project.md, "Project rules"). The 12.7x99 bullet itself measures 12.95 mm.
-PROJECT_MAX_RANGE_M = 2000.0
+PROJECT_MAX_RANGE_M = 1000.0          # project rule of 14 Nov 2026 (was 2000 m)
 PROJECT_MIN_RANGE_M = 50.0          # closer = friendly zone (allowed here, flagged by the detector)
 PROJECT_MAX_BULLET_DIAMETER_MM = 13.0
 PROJECT_MAX_RPM = 600.0             # bursts: rounds at least 100 ms apart
@@ -213,7 +213,7 @@ def _validate_config(cfg):
     need(t["mode"] in ("range_miss", "explicit"), "trajectory.mode must be 'range_miss' or 'explicit'")
     if t["mode"] == "explicit":
         need(t["shooter_pos"] is not None, "trajectory.mode = explicit needs shooter_pos")
-    # Project limits (project.md, "Project rules"): outdoor only, 50-2000 m, calibre <= 12.7 mm
+    # Project limits (project.md, "Project rules"): outdoor only, 50-1000 m, calibre <= 12.7 mm
     need(t["shooter_height_m"] >= 0, "trajectory.shooter_height_m must be >= 0")
     dist = (float(np.hypot(t["range"], t["y_miss"])) if t["mode"] == "range_miss"
             else float(np.linalg.norm(np.asarray(t["shooter_pos"], dtype=float)[:2])))

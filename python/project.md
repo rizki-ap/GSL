@@ -6,7 +6,7 @@ Design limits for the generator, the detector and every test. Code and configs f
 
 | Rule | Value | Where it is applied |
 |---|---|---|
-| Maximum range, any calibre | 2000 m | generator refuses a shooter beyond 2000 m; detector range search to 2200 m, flag `beyond_max_range` above 2000 m |
+| Maximum range, any calibre | 1000 m (14 Nov 2026; was 2000 m) | generator refuses a shooter beyond 1000 m; detector range search to 1200 m, flag `beyond_max_range` above 1000 m; MB deadline capped at 1000 m (`[detection] deadline_max_range_m`) |
 | Minimum range for non-friendly detection | 50 m | detector flags a shot located closer than 50 m `friendly` (`[range] friendly_range_m`); the generator allows < 50 m for tests, with a note |
 | Maximum burst rate | 600 rpm (rounds ≥ 100 ms apart) | detector `[detection] min_shot_interval_s = 0.09` for blast-only shots; burst tests at ≤ 600 rpm |
 | Maximum calibre | 12.7 mm | generator refuses a bullet diameter above 13.0 mm (the 12.7×99 bullet measures 12.95 mm); both bullet libraries stop at 12.7×99 |
@@ -66,6 +66,10 @@ https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
 | `PILAR-V` | Real PILAR-V sensor ("Trackball"): ring of 3 mics (radius 0.2055 m, 0/120/240°) + 1 mic 0.2412 m above; max TDOA ≈ 1.04 ms. See `devices/mic_pilar-v.md`. | Real recordings (Cipatat) |
 | `Tetrahedral-0,3` | Regular tetrahedron, 0.30 m **edge** (circumradius 0.184 m); formerly named `PilarV` (old .json files still resolve). | Default in `gen_config.ini` and `det_config.ini` (simulations, FPGA milestones) |
 | `UMA8` | miniDSP UMA-8 v2, 4 of its 7 mics | UMA-8 recordings |
+| `Tetra-0,2-IM73` | Regular tetrahedron, 0.20 m edge, one face horizontal (3 mics in a triangle + 1 above its centre), Infineon IM73A135 mics; full scale 225 Pa, overload 159 Pa (`[calibration]` overrides). | Design study (Nov 2026): meets 2° / 2° / 10 % to ~600 m in simulation |
+| `Tetra-0,5-IM73` | Same layout, 0.50 m edge | Design study: meets the target over 50–1000 m at a quiet site |
+
+`det_config.ini` is the single detector config (15 Nov 2026): the older copy `det_config-1.ini` differed only in the values now marked "was …" in the file's KEY PARAMETERS header. Array-specific values belong in a `[mic_config.<NAME>]` preset and in `[calibration]` overrides `<key>.<NAME>`, not in a separate .ini.
 
 ## Pipeline Architecture
 
@@ -99,10 +103,10 @@ simulated) and its own config.
 
 | File | Role |
 |---|---|
-| `gs_det_signal_prepare.py` | Stage 1. Blind SW/MB onset detection, two methods (`[detection] method`): **`classify`** (default, Nov 2026) labels every event SW or MB by frequency content and time/duration via `gs_det_events.py` — SW and MB are each optional and the MB need not follow a SW (blast-only and SW-only events supported) — then refines each channel's onset; **`threshold`** is the original per-channel detector (amplitude threshold for SW, adaptive energy-settling search for MB). Normalizes signal. Outputs `*_prepared.wav` + `*_prepared.json` (per-channel onset times/amplitudes, MB reliability flag, `event_class`, array-level events; with `multi_shot`, a `shots` list, top-level fields = shot 1). N-wave duration T_N per channel (Nov 2026): front shock to rear shock (steepest rises), 100 Hz high-pass, ×8 upsampled (`gs_det_events.nwave_duration`); the old 2 × (peak → zero crossing) in whole samples was 20–40 % short. Real-time timing (Nov 2026): MB waiting deadline `[detection] max_dt_s = auto` = the longest possible SW → MB delay of any library calibre (bullet at Mach 1.1, coldest air `deadline_min_temp_c`, + `deadline_margin`): 1.84 s with the current library; each shot gets an `early_report` at the SW (supersonic, SW direction, calibre category from the SW alone, MB deadline) and `t_final_report_s` (MB + 30 ms, or the deadline + 30 ms for SW only). |
+| `gs_det_signal_prepare.py` | Stage 1. Blind SW/MB onset detection, two methods (`[detection] method`): **`classify`** (default, Nov 2026) labels every event SW or MB by frequency content and time/duration via `gs_det_events.py` — SW and MB are each optional and the MB need not follow a SW (blast-only and SW-only events supported) — then refines each channel's onset; **`threshold`** is the original per-channel detector (amplitude threshold for SW, adaptive energy-settling search for MB). Normalizes signal. Outputs `*_prepared.wav` + `*_prepared.json` (per-channel onset times/amplitudes, MB reliability flag, `event_class`, array-level events; with `multi_shot`, a `shots` list, top-level fields = shot 1). N-wave duration T_N per channel (Nov 2026): front shock to rear shock (steepest rises), 100 Hz high-pass, ×8 upsampled (`gs_det_events.nwave_duration`); the old 2 × (peak → zero crossing) in whole samples was 20–40 % short. Real-time timing (Nov 2026): MB waiting deadline `[detection] max_dt_s = auto` = the longest possible SW → MB delay of any library calibre (bullet at Mach 1.1, coldest air `deadline_min_temp_c`, + `deadline_margin`): 1.84 s with the current library; each shot gets an `early_report` at the SW (supersonic, SW direction, calibre category from the SW alone, MB deadline) and `t_final_report_s` (MB + 30 ms, or the deadline + 30 ms for SW only). With the 1000 m rule the deadline is 1.52 s (12.7 and .338 capped by `deadline_max_range_m`). |
 | `gs_det_events.py` | Library: array-level SW/MB event classifier used by Stage 1 `classify` (and by `ana_sw_mb_range.py`). Thresholds tuned on real recordings (Cipatat); `mb_max_hf_excess_db = 12` (Nov 2026; close blasts are sharp). Stages 2–4 handle `SW only` (bullet direction, no bearing) and `MB only` (bearing, no range/Mach). **`detect_shots`** (Nov 2026, `[detection] multi_shot`): every shot in the file, for bursts and repeated shots. Supersonic: each SW is paired with the MB at the **common SW→MB delay** (the earliest delay matched by the most SWs), so echoes and the bursts' own MB trains are not paired. Subsonic, with an array: candidates more than `direction_gate_deg` from the level-weighted shooter direction are rejected as echoes. Mono without SW: all candidates reported, `echo_risk` set on those that follow a ≥ 3 dB stronger event within 300 ms. No minimum gap between shots other than `min_dt_s` (30 ms), so 600–1000 rpm bursts are kept. |
-| `gs_det_tdoa.py` | Stage 2. TDOA across all 6 mic pairs (SW and MB separately). `[tdoa] method` (Nov 2026): **`xcorr`** (default) — plain cross-correlation of the band-passed event (SW 1–8 kHz, MB 150–1000 Hz) in short windows, sinc-upsampled; **`gcc_phat`** — the original method, which returns ~0 µs on recordings whose noise is common to all channels (Cipatat). Both use **shared-reference windowing** (all channels windowed around ONE reference channel's onset — critical, see Known Limitations). Outputs `*_tdoa.json` (6 TDOA pairs × 2 events, plus `Dt`; one set per shot in `shots`). MB pair TDOAs must add up (`tau(a,b) = tau(0,b) − tau(0,a)`); above `mb_closure_tol_s` (50 µs) the MB window is shortened to 1/2 and 1/4 and the most consistent set kept, because in a burst the SW or an echo of a later round can fall into the 30 ms MB window. |
-| `gs_det_shooter_locator.py` | Stage 3. Solves DOA (bearing) from MB TDOA; solves the SW direction `k_hat_sw` from SW TDOA. Range (`[range] model`, Nov 2026): **`drag`** (default) fits shooter distance and trajectory angle per caliber of the detector's own `[bullet_reference_library]` (every calibre with `v0`; the patch's separate `[ballistics]` table was merged into it) (v(s) = v0·e^(−s/λ), local Mach-angle shock emission) to the SW angle, the SW→MB delay and the N-wave duration, and reports the best caliber, range, miss distance, bullet speed and 3D trajectory; **`constant`** is the old constant-speed PILAR-V solve. Speed of sound from `[physics] temperature_c` / `--temperature-c`; the same temperature scales each calibre's `lam` with the air density (`lam × (T + 273.15) / 288.15`, `[range] lam_temperature_scaling`). Doesn't depend on Stage 4. Validated against the generator's shock model by `test_det_range_drag.py`. Calibre choice (Nov 2026): reported as category (`caliber_category`: small, medium, big, RPG, other; always present) and optionally class (`caliber_class`, bore number); the variant is not reported (`range_ballistics` names the one used for the range); the fit also uses the SW peak in Pa (Whitham dP, `[range] dp_sigma_log`, calibration `assumed_peak_pa_at_full_scale`), which with T_N fixes miss distance and bullet size; T_N is the channel median minus the sensor's response offset (`t_n_offset_s`, 35 µs for PILAR-V, from Cipatat). Several shots: each is located into `shots`; a shot more than 5° from the median bearing of the file is flagged `bearing_outlier`. |
+| `gs_det_tdoa.py` | Stage 2. TDOA across all 6 mic pairs (SW and MB separately). `[tdoa] method` (Nov 2026): **`xcorr`** (default) — plain cross-correlation of the band-passed event (SW 1–8 kHz; MB in each band of `xcorr_mb_band_hz` = 300–3000 Hz and 150–1000 Hz, keeping the set whose pair TDOAs add up best) in short windows, sinc-upsampled; **`gcc_phat`** — the original method, which returns ~0 µs on recordings whose noise is common to all channels (Cipatat). Both use **shared-reference windowing** (all channels windowed around ONE reference channel's onset — critical, see Known Limitations). Shockwave, `[tdoa] sw_timing = onset_guided` (default, Nov 2026): TDOA = difference of the two channels' own Stage 1 onsets + an xcorr correction from short windows on each onset that end before the ground reflection (see Known Limitations #17). Outputs `*_tdoa.json` (6 TDOA pairs × 2 events, plus `Dt`; one set per shot in `shots`). MB pair TDOAs must add up (`tau(a,b) = tau(0,b) − tau(0,a)`); above `mb_closure_tol_s` (50 µs) the MB window is shortened to 1/2 and 1/4 and the most consistent set kept, because in a burst the SW or an echo of a later round can fall into the 30 ms MB window. |
+| `gs_det_shooter_locator.py` | Stage 3. Solves DOA (bearing) from MB TDOA; solves the SW direction `k_hat_sw` from SW TDOA. Range (`[range] model`, Nov 2026): **`drag`** (default) fits shooter distance and trajectory angle per caliber of the detector's own `[bullet_reference_library]` (every calibre with `v0`; the patch's separate `[ballistics]` table was merged into it) (v(s) = v0·e^(−s/λ), local Mach-angle shock emission) to the SW angle, the SW→MB delay and the N-wave duration, and reports the best caliber, range, miss distance, bullet speed and 3D trajectory; **`constant`** is the old constant-speed PILAR-V solve. Speed of sound from `[physics] temperature_c` / `--temperature-c`; the same temperature scales each calibre's `lam` with the air density (`lam × (T + 273.15) / 288.15`, `[range] lam_temperature_scaling`). Doesn't depend on Stage 4. Validated against the generator's shock model by `test_det_range_drag.py`. Calibre choice (Nov 2026): reported as category (`caliber_category`: small, medium, big, RPG, other; always present) and optionally class (`caliber_class`, bore number); the variant is not reported (`range_ballistics` names the one used for the range); the fit also uses the SW peak in Pa (Whitham dP, `[range] dp_sigma_log`, calibration `assumed_peak_pa_at_full_scale`), which with T_N fixes miss distance and bullet size; T_N is the channel median minus the sensor's response offset (`t_n_offset_s`, 35 µs for PILAR-V, from Cipatat). Several shots: each is located into `shots`; a shot more than 5° from the median bearing of the file is flagged `bearing_outlier`. Nov 2026: the SW-angle uncertainty in the fit is computed per shot from the array geometry and the timing errors (`[range] direction_sigma_deg = auto`), and the reported bearing is the muzzle-blast direction constrained to the SW cone of the drag fit (`fuse_direction`; raw blast bearing in `azimuth_mb_deg` / `elevation_mb_deg`); see Known Limitations #17. Project limits 50–1000 m. |
 | `gs_det_classify_bullet.py` | Stage 4. Three independent Mach-estimation methods (A: angle-only, calibration-independent; B: duration+amplitude, needs the detector's own assumed hardware calibration; C: geometric correction using B's result). Top-level shot only (shot 1 with several shots). Tests all calibers in the reference library (`det_config.ini` `[bullet_reference_library]`: the same six calibres, kept as an independent copy). Method B fits Whitham's N-wave equations (the generator's physics; checked on Cipatat, Nov 2026). Amplitude = Stage-1 normalized dP × `normalization_peak` × `assumed_peak_pa_at_full_scale` (1520 Pa, the PILAR-V estimate; per-array override `assumed_peak_pa_at_full_scale.<mic_config>`). |
 | `det_config.ini` | Array geometry (its own installed hardware, legitimate to know), detection thresholds, TDOA settings (`xcorr` / `gcc_phat`), an **independent copy** of the bullet reference library, and the detector's own assumed sensitivity calibration (`assumed_peak_pa_at_full_scale`). |
 
@@ -228,7 +232,8 @@ project's own tools — not guesses:
    the array shows the SW and the blast at most `mb_tail_max_angle_deg`
    (75°) apart; generator shots at 45–100 m located within 0.2° and 1–3 %
    in range, 45 m flagged `friendly`.
-10. **shot-17 range is +20–25 %** (88 m reference) although all 5 shots are
+10. **shot-17 range was +20–25 %** (88 m reference; +11 to +17 % since the
+   wider MB band and the bearing fusion of Nov 2026, #17) although all 5 shots are
    found. The fitted miss distance is 15–35 m instead of 4 m: the SW
    direction is biased (the top microphone arrives 70–160 µs early, elevation
    2–4° instead of 0°), and at 88 m the range fit is very sensitive to the SW
@@ -239,8 +244,10 @@ project's own tools — not guesses:
 11. **The shockwave range only works while the bullet is still supersonic
    at the array** (computed library, 15 °C, Mach ≥ 1.1): 5.56 to ~650 m,
    7.62×39 to ~410 m, 7.62×51 and 7.62×54R to ~760 m, .338 and 12.7 mm to
-   ~1300 m. Farther shots within the project's 2000 m give a muzzle blast
-   only: bearing, but no range from the SW → MB delay. `test_det_range_drag.py`
+   ~1300 m (recomputed per temperature in `claude/gunshot-project-rules.md`:
+   12.7 to ~1.5 km). Farther shots give a muzzle blast only: bearing, but no
+   range from the SW → MB delay. The project range is 1000 m since 14 Nov 2026,
+   inside which 12.7 and .338 always qualify and 5.56 / 7.62 stop at ~700–800 m. `test_det_range_drag.py`
    marks those cases. Cipatat with the computed library and temperature
    scaling: range RMS 4.5 % on the 8 development shots (shot-03 against 431 m;
    7.8 % with the old library), calibre right in 5 of 8 (4 before).
@@ -297,12 +304,76 @@ project's own tools — not guesses:
    emitted at s_e with the bullet at Mach ≥ 1.1, the shooter is at most
    s_e + R away, so SW → MB ≤ s_e/c − t_bullet(s_e), largest where the bullet
    slows to Mach 1.1. Library at 5 °C: 12.7 1.76 s, .338 1.67 s, 5.56 and
-   7.62×51 ~0.87 s, 7.62×39 0.42 s; deadline 1.84 s, so a final report is
-   always issued within ~1.9 s of the SW. The category from the SW alone
+   7.62×51 ~0.87 s, 7.62×39 0.42 s; deadline 1.84 s. With the 1000 m rule
+   (s_e ≤ 1000 m, `deadline_max_range_m`): 12.7 1.45 s, .338 1.44 s, others
+   unchanged; deadline 1.52 s, so a final report is always issued within
+   ~1.55 s of the SW. The category from the SW alone
    (Whitham T_N and peak, Mach unknown between 1.1 and the muzzle Mach) is
    only a hint: right on 7 of 10 Cipatat cuts (first shot) and 8 of 18
    shots; small and medium overlap (03, 04 and 17 come out small, often
    flagged ambiguous). It is therefore NOT used to shorten the deadline.
+
+16. **Clipped shockwaves (UMA-8)** (Nov 2026). The UMA-8 capsules overload at
+   about 36 Pa peak (122 dB SPL, 10 % THD), so bullets passing within ~60–180 m
+   (5.56 … 12.7 mm) clip the shockwave. Stage 1 flags a clipped SW (`sw_clipped`:
+   flat top ≥ `clip_flat_samples` samples, or peak ≥ 90 % of `[calibration]
+   sw_clip_pa[.UMA8]`) and estimates the true peak from the flat-top length
+   (N-wave: P = C / (1 − 2τ/T_N), `dP_sw_unclipped_est`). Stage 3 then uses the
+   measured peak as a lower bound plus that estimate with a looser uncertainty
+   (`dp_clip_sigma_log` = 0.5); Stage 4 warns. Simulation, UMA8 geometry,
+   48 kHz, hard clip at 36 Pa, 30 cases (5.56, 7.62×51, 7.62×39, .338, 12.7;
+   200/400 m; miss 10/30/60 m): with the new handling the category is right in
+   24 of 25 located cases and range RMS 4.3 %; taking the clipped peak at face
+   value: 10 of 25 and 5.7 % (it calls most 7.62 and 12.7 shots one category
+   too small). Bearing is unaffected by clipping (RMS 2.4°). Five cases fail in
+   every mode because of the UMA-8 itself: the weak blast at 200–400 m gives a
+   wrong bearing (73.6 mm aperture). Real capsule overload (sigma-delta
+   instability, decimation ringing) may be worse than a clean clip: check with
+   real shots. Also found: unclipped generated shockwaves resampled to 48 kHz
+   rise in 0.104 ms (> `sw_max_rise_ms` 0.10) and are missed; the generator's
+   fronts are slower than real ones (Cipatat 0.049 ms), to be looked at.
+   Update (Nov 2026): most of these misses were a measurement error, not slow
+   fronts. `gs_det_events._rise_ms` took the largest |p| near the event; when
+   the rear shock is the larger one (a clipped front, a front rounded by
+   absorption: 12.7 shots in the generator), it measured the N-wave's linear
+   ramp, ~0.4 × T_N ≈ 0.15 ms. It now measures the leading excursion (the
+   first reaching half the largest |p|). Cipatat rises unchanged (0.039–0.059
+   ms); Zenodo blasts unchanged (227 of 229 as MB, file-level results equal).
+
+17. **Small arrays and better timing** (Nov 2026; IM73A135 study, see the
+   claude.ai project docs `claude/array-geometry-design.md` and
+   `claude/im73a135-feasibility.md`). Changes:
+   - Stage 2 `[tdoa] sw_timing = onset_guided`: SW TDOA = difference of the two
+     channels' own onsets + xcorr correction on short windows (0.3 ms before /
+     0.6 ms after each onset, lag ±0.15 ms) that end before the ground
+     reflection. With the shared window, a 1 m array locked onto the reflected
+     SW (generator: range +88 to +92 %); onset-guided: within 2 %.
+   - Stage 2 `xcorr_mb_band_hz = 300,3000; 150,1000`: MB TDOAs in both bands,
+     the set with the smallest worst closure residual kept. 300–3000 Hz alone on
+     Cipatat: median MB closure 9.8 → 4.9 µs, but the noisy shot-03 doubled (21 →
+     45 µs) and its calibre flipped; the fallback keeps 150–1000 Hz there.
+   - Stage 3 `[range] direction_sigma_deg = auto`: per-shot SW-angle uncertainty
+     from the array geometry (plane-wave LS) and the timing errors (prior 3 µs SW,
+     5 µs MB per mic, raised to what the shot's closure residuals show) plus a
+     1.0° floor. PILAR-V ≈ 1.1°; a small array gets a larger value at long range,
+     so the fit leans on Dt and T_N (at 900–1000 m, d ln R / d ln b ≈ 0.1 at fixed
+     Dt: the range hardly needs the angle).
+   - Stage 3 `fuse_direction = true`: reported bearing = MB direction rotated onto
+     the cone around the SW direction allowed by the drag fit (fit cost ≤ 4);
+     raw MB bearing in `azimuth_mb_deg` / `elevation_mb_deg`.
+   - Stage 1 `_rise_ms` fix (#16 update).
+   Results, Cipatat (9 cuts, old → new): azimuth RMS vs survey 2.88° → 2.28°,
+   range RMS (without 17) 3.9 → 3.6 %, shot-17 +20.9 → +12.6 % (all 5 shots
+   +11 to +17 %), category 9/9 and class 9/9 kept, Stage 4 unchanged; shot-04
+   burst: all 5 rounds, azimuth −0.5 to −2.3° (was −2.2 to −3.8°).
+   Generator + IM73A135 model (48 kHz; 18 cases, 5.56 … 12.7 at 200–950 m;
+   old → new): 0.2 m tetrahedron (face up) located with range 9 → 16, azimuth RMS
+   1.02 → 0.44°, elevation 1.04 → 0.83°, range RMS 2.3 → 1.9 %, category 8/9 →
+   15/16; PILAR-V geometry 7 → 16, range RMS 1.7 % both, category 5/7 → 14/16.
+   Most of the extra cases were SWs missed through the `_rise_ms` error. Still
+   failing in both geometries: 7.62×39 at 300 m and 12.7 at 950 m (bearing
+   142° off: the blast is not found and another event is taken), and 7.62×51 at
+   600 m called small (bullet near Mach 1.3, #14).
 
 ## Validated Reference Numbers
 

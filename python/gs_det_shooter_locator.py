@@ -25,6 +25,11 @@ Range models ([range] model in det_config.ini, or --range-model):
       J = (dtheta/sigma_theta)^2 + (dDt/sigma_dt)^2 + (ln T_N ratio/sigma_T)^2 + (b/sigma_b)^2
     (grid search, then Nelder-Mead). The caliber with the lowest J is reported
     with its range, miss distance, trajectory and bullet speed at emission.
+    sigma_theta ([range] direction_sigma_deg = auto, Nov 2026) is computed per shot from
+    the array geometry and the timing errors (prior timing_sigma_*_us, raised to what the
+    shot's TDOA closure residuals show), plus direction_sigma_floor_deg. A small array
+    measures theta poorly at long range; the fit then leans on Dt and T_N, which fix the
+    range almost without the angle (at 900-1000 m, d ln R / d ln b ~ 0.1 at fixed Dt).
     J <~ 1: consistent; J > 4: warning (wrong table, caliber or measurement).
     Without a usable T_N, the angle and Dt fit every fast-enough caliber
     equally well, so [range] default_caliber is used and the choice is flagged
@@ -35,6 +40,13 @@ Range models ([range] model in det_config.ini, or --range-model):
     The original constant-speed PILAR-V solve (Mach from the angle-only
     relation, miss distance from SW amplitude). Kept for comparison: it
     overestimates range for real (slowing) bullets -- see drag_model.md.
+
+Bearing ([range] fuse_direction, Nov 2026): the muzzle-blast direction n_hat is the
+noisiest measurement of a small array. When the drag fit is consistent (J <= 4), the
+reported bearing is n_hat rotated, in the plane of n_hat and the SW source direction, to the
+fitted angle theta_fit from that (precisely measured) SW direction -- i.e. the shooter is
+put on the cone around the SW direction that the ballistics allow, at the side the muzzle
+blast shows. The raw muzzle-blast bearing is kept as azimuth_mb_deg / elevation_mb_deg.
 
 Speed of sound: [physics] temperature_c (or --temperature-c) sets
 c = 331.3 + 0.606 T; otherwise [physics] speed_of_sound is used.
@@ -54,9 +66,10 @@ Several shots (Stage 1 [detection] multi_shot, Stage 2 'shots'): every shot is l
 written to 'shots' in *_location.json; the top-level result is the first shot. A shot far
 from the median bearing of the file is flagged 'bearing_outlier'.
 
-Project limits ([range]): shots are expected at 50-2000 m. A shot located closer than
-friendly_range_m (50 m) is flagged 'friendly', one beyond max_report_range_m (2000 m)
-'beyond_max_range'. The range search itself runs from min_range_m to max_range_m.
+Project limits ([range]): shots are expected at 50-1000 m (project rule, 14 Nov 2026). A shot
+located closer than friendly_range_m (50 m) is flagged 'friendly', one beyond
+max_report_range_m (1000 m) 'beyond_max_range'. The range search itself runs from min_range_m
+to max_range_m.
 
 Planar arrays (e.g. UMA8, all mics at z = 0) only measure the in-plane part of the
 direction; the out-of-plane part is |k_perp| = sqrt(1 - |k_par|^2) with its sign taken from
@@ -88,11 +101,14 @@ WHITHAM_K_P = 0.53
 # independently of the generator's BULLET_LIBRARY (fairness rule).
 P_ATM = 101325.0          # Pa, ambient pressure in the Whitham amplitude law
 RANGE_DEFAULTS = {"model": "drag", "default_caliber": "5.56_NATO", "mach_min": "1.1",
-                  "min_range_m": "5.0", "max_range_m": "2200.0", "n_grid": "240",
-                  "friendly_range_m": "50.0", "max_report_range_m": "2000.0",
+                  "min_range_m": "5.0", "max_range_m": "1200.0", "n_grid": "240",
+                  "friendly_range_m": "50.0", "max_report_range_m": "1000.0",
                   "lam_temperature_scaling": "true", "t_n_offset_s": "0.0",
-                  "dp_sigma_log": "0.0",
-                  "direction_sigma_deg": "1.5", "dt_sigma_ms": "0.2", "t_n_sigma_log": "0.3",
+                  "dp_sigma_log": "0.0", "dp_clip_sigma_log": "0.5",
+                  "direction_sigma_deg": "auto", "direction_sigma_floor_deg": "1.0",
+                  "timing_sigma_sw_us": "3.0", "timing_sigma_mb_us": "5.0",
+                  "fuse_direction": "true",
+                  "dt_sigma_ms": "0.2", "t_n_sigma_log": "0.3",
                   "miss_sigma_m": "50"}
 # ---------------------------------------------------------------------------
 # Configuration
@@ -122,6 +138,7 @@ def load_range_config(path, bullet_library):
                           d=float(bl["d"]), L=float(bl["L"]), cls=bl.get("cls", cal),
                           cat=bl.get("cat", "other"))
     t_raw = cp.get("physics", "temperature_c").strip()
+    ds_raw = cp.get("range", "direction_sigma_deg").strip().lower()
     return dict(model=cp.get("range", "model").strip().lower(),
                 default_caliber=cp.get("range", "default_caliber").strip(),
                 mach_min=cp.getfloat("range", "mach_min"),
@@ -132,8 +149,13 @@ def load_range_config(path, bullet_library):
                 lam_temperature_scaling=cp.getboolean("range", "lam_temperature_scaling"),
                 t_n_offset_s=cp.getfloat("range", "t_n_offset_s"),
                 dp_sigma_log=cp.getfloat("range", "dp_sigma_log"),
+                dp_clip_sigma_log=cp.getfloat("range", "dp_clip_sigma_log"),
                 n_grid=cp.getint("range", "n_grid"),
-                direction_sigma_deg=cp.getfloat("range", "direction_sigma_deg"),
+                direction_sigma_deg=None if ds_raw == "auto" else float(ds_raw),   # None = per shot
+                direction_sigma_floor_deg=cp.getfloat("range", "direction_sigma_floor_deg"),
+                timing_sigma_sw_us=cp.getfloat("range", "timing_sigma_sw_us"),
+                timing_sigma_mb_us=cp.getfloat("range", "timing_sigma_mb_us"),
+                fuse_direction=cp.getboolean("range", "fuse_direction"),
                 dt_sigma_ms=cp.getfloat("range", "dt_sigma_ms"),
                 t_n_sigma_log=cp.getfloat("range", "t_n_sigma_log"),
                 miss_sigma_m=cp.getfloat("range", "miss_sigma_m"),
@@ -144,6 +166,50 @@ def load_range_config(path, bullet_library):
 def speed_of_sound_from_temperature(t_c):
     """Speed of sound in dry air (m/s), linear approximation."""
     return 331.3 + 0.606 * t_c
+
+
+def direction_sigma_deg(mic_pos, c, rcfg, tdoa_data):
+    """1-sigma error (deg) of theta, the angle between the shooter direction (muzzle blast) and the
+    SW source direction, for this array and this shot ([range] direction_sigma_deg = auto).
+
+    A plane-wave least-squares direction from per-mic times with error sigma_t has a per-axis
+    error c * sigma_t * sqrt(eig((Pc^T Pc)^-1)) (Pc: mic positions about their centroid). The
+    per-mic timing error is the larger of the prior (timing_sigma_sw_us / timing_sigma_mb_us) and
+    what the shot's TDOA closure residuals show (RMS / sqrt(6): each closure sums three pair
+    errors, each pair two mic errors). Returns (sigma_deg, details)."""
+    if rcfg["direction_sigma_deg"] is not None:
+        return rcfg["direction_sigma_deg"], dict(source="fixed ([range] direction_sigma_deg)")
+    Pc = np.asarray(mic_pos, float)
+    Pc = Pc - Pc.mean(axis=0)
+    ev = np.linalg.eigvalsh(Pc.T @ Pc)
+    ev = ev[ev > 1e-9 * ev.max()]                    # planar array: two observable axes
+    gfac = math.sqrt(float(np.mean(1.0 / ev)))       # s per (m/s * s): direction error per timing error
+
+    def mic_sigma_us(prior_us, closure):
+        vals = [float(v) for v in (closure or {}).values() if v is not None]
+        est = math.sqrt(float(np.mean(np.square(vals))) / 6.0) * 1e6 if vals else 0.0
+        return max(prior_us, est), est
+
+    s_sw, e_sw = mic_sigma_us(rcfg["timing_sigma_sw_us"], tdoa_data.get("sw_consistency_residual_s"))
+    s_mb, e_mb = mic_sigma_us(rcfg["timing_sigma_mb_us"], tdoa_data.get("mb_consistency_residual_s"))
+    d_sw = math.degrees(c * s_sw * 1e-6 * gfac)
+    d_mb = math.degrees(c * s_mb * 1e-6 * gfac)
+    sig = math.sqrt(rcfg["direction_sigma_floor_deg"] ** 2 + d_sw ** 2 + d_mb ** 2)
+    return sig, dict(source="auto (array geometry + timing)", floor_deg=rcfg["direction_sigma_floor_deg"],
+                     sw_direction_deg=d_sw, mb_direction_deg=d_mb, sw_timing_us=s_sw, mb_timing_us=s_mb,
+                     sw_timing_from_closure_us=e_sw, mb_timing_from_closure_us=e_mb)
+
+
+def fused_direction(n_hat, k_hat, theta_fit):
+    """n_hat rotated in the plane of n_hat and the SW source direction (-k_hat) so that its angle
+    to the SW source direction is theta_fit (the drag fit's angle). None if degenerate."""
+    src = -np.asarray(k_hat, float)
+    t = np.asarray(n_hat, float) - np.dot(n_hat, src) * src
+    nt = np.linalg.norm(t)
+    if nt < 1e-9:
+        return None
+    t /= nt
+    return np.cos(theta_fit) * src + np.sin(theta_fit) * t
 
 
 # ---------------------------------------------------------------------------
@@ -282,13 +348,17 @@ def _forward_scalar(D, alpha, c, v0, lam, mach_min=1.0, n_iter=50):
     return dict(theta=math.atan2(ye, xe), dt=D / c - t - rho / c, s=s, v=v, rho=rho, miss=b)
 
 
-def fit_range_drag(dt_meas, theta_meas, c, bl, rcfg, t_n_meas=None, max_starts=4, dp_meas=None):
+def fit_range_drag(dt_meas, theta_meas, c, bl, rcfg, t_n_meas=None, max_starts=4, dp_meas=None,
+                   dp_lower_bound=False, dp_est=None):
     """Fit (D, alpha) for one caliber (bl: v0, lam, d, L) so the forward model
     reproduces the measurements. Cost (sum of squared normalised residuals):
       SW angle   (theta_pred - theta) / direction_sigma_deg
       delay      (Dt_pred - Dt) / dt_sigma_ms
       N-wave     ln(T_N_pred / T_N) / t_n_sigma_log      (only if T_N is usable)
-      amplitude  ln(dP_pred / dP) / dp_sigma_log         (only with a SW peak in Pa)
+      amplitude  ln(dP_pred / dP) / dp_sigma_log         (only with a SW peak in Pa; for a
+                 clipped SW, dp_lower_bound: only a predicted peak BELOW the measured one costs,
+                 plus ln(dP_pred / dp_est) / dp_clip_sigma_log with dp_est the peak estimated
+                 from the length of the flat top)
       miss prior miss distance / miss_sigma_m             (0 disables)
     The angle and the delay alone fix (D, alpha) exactly for any caliber whose
     table is fast enough; the N-wave term mainly pins the miss distance and is
@@ -316,7 +386,14 @@ def fit_range_drag(dt_meas, theta_meas, c, bl, rcfg, t_n_meas=None, max_starts=4
         with np.errstate(divide="ignore", invalid="ignore"):
             P = WHITHAM_K_P * P_ATM * np.maximum(M ** 2 - 1.0, 1e-12) ** 0.125 * bl["d"] / (
                 np.maximum(b, 1e-6) ** 0.75 * bl["L"] ** 0.25)
-            return (np.log(P / dp_meas) / sig_p) ** 2, P
+            r = np.log(P / dp_meas)
+            if dp_lower_bound:          # clipped: the true peak is at least dp_meas ...
+                r = np.minimum(r, 0.0)
+                j = (r / sig_p) ** 2
+                if dp_est:              # ... and about dp_est (from the flat-top length)
+                    j = j + (np.log(P / dp_est) / max(sig_p, rcfg.get("dp_clip_sigma_log", 0.5))) ** 2
+                return j, P
+            return (r / sig_p) ** 2, P
 
     Ds = np.geomspace(rcfg["min_range_m"], rcfg["max_range_m"], rcfg["n_grid"])
     als = np.radians(np.geomspace(0.02, 80.0, 160))
@@ -406,7 +483,8 @@ def trajectory_vectors(sol, n_hat, k_hat):
                 closest_point_of_approach_m=(P + sol["D"] * np.cos(sol["alpha"]) * u).tolist())
 
 
-def locate_drag(rcfg, dt_meas, theta, c, n_hat, k_hat, t_n_meas, forced_caliber=None, dp_meas=None):
+def locate_drag(rcfg, dt_meas, theta, c, n_hat, k_hat, t_n_meas, forced_caliber=None, dp_meas=None,
+                dp_lower_bound=False, dp_est=None):
     """Fit every caliber in the ballistic table, pick one, return a result dict."""
     t_ok = (t_n_meas is not None and np.isfinite(t_n_meas) and t_n_meas > 0
             and rcfg["t_n_sigma_log"] > 0)
@@ -420,7 +498,8 @@ def locate_drag(rcfg, dt_meas, theta, c, n_hat, k_hat, t_n_meas, forced_caliber=
             print(f"[Det Stage 3] WARNING: {t_note}")
     candidates = {}
     for cal, bl in rcfg["ballistics"].items():
-        sols = fit_range_drag(dt_meas, theta, c, bl, rcfg, t_n_meas if t_ok else None, dp_meas=dp_meas)
+        sols = fit_range_drag(dt_meas, theta, c, bl, rcfg, t_n_meas if t_ok else None, dp_meas=dp_meas,
+                              dp_lower_bound=dp_lower_bound, dp_est=dp_est)
         if not sols:
             candidates[cal] = dict(valid=False)
             print(f"    {cal}: no supersonic geometry fits")
@@ -465,7 +544,8 @@ def locate_drag(rcfg, dt_meas, theta, c, n_hat, k_hat, t_n_meas, forced_caliber=
     else:
         chosen = min(valid, key=lambda k: valid[k]["fit_cost"])
         how = ("lowest cost: SW angle + delay" + (" + N-wave duration" if t_ok else "")
-               + (" + SW amplitude" if dp_meas and rcfg.get("dp_sigma_log", 0) > 0 else "")
+               + ((" + SW amplitude (lower bound: clipped)" if dp_lower_bound else " + SW amplitude")
+                  if dp_meas and rcfg.get("dp_sigma_log", 0) > 0 else "")
                + ("" if t_ok else " (no N-wave duration used)"))
         if not t_ok and len(fitting) > 1:
             how += f"; ambiguous, also fits: {', '.join(k for k in fitting if k != chosen)}"
@@ -507,7 +587,14 @@ def locate_drag(rcfg, dt_meas, theta, c, n_hat, k_hat, t_n_meas, forced_caliber=
                along_track_to_cpa_m=sol["D"] * np.cos(sol["alpha"]),
                fit_cost=sol["J"], fit_consistent=bool(sol["J"] <= 4.0),
                caliber_candidates=candidates)
-    out.update(trajectory_vectors(sol, n_hat, k_hat))
+    n_use = n_hat
+    if rcfg.get("fuse_direction") and sol["J"] <= 4.0:
+        nf = fused_direction(n_hat, k_hat, theta + math.radians(sol["theta_residual_deg"]))
+        if nf is not None:
+            n_use = nf
+            out["n_hat_fused"] = nf.tolist()
+            out["bearing_correction_deg"] = float(np.degrees(np.arccos(np.clip(np.dot(nf, n_hat), -1, 1))))
+    out.update(trajectory_vectors(sol, n_use, k_hat))
     return out
 
 
@@ -619,6 +706,7 @@ def main():
             az = float(np.degrees(np.arctan2(n_hat_shooter[1], n_hat_shooter[0])))
             el = float(np.degrees(np.arcsin(np.clip(n_hat_shooter[2], -1, 1))))
             result["bearing_available"] = True
+            result["bearing_source"] = "muzzle blast"
             result["n_hat_shooter"] = n_hat_shooter.tolist()
             result["azimuth_deg"] = az
             result["elevation_deg"] = el
@@ -663,9 +751,41 @@ def main():
                              * cfg["calibration"]["assumed_peak_pa_at_full_scale"])
                     print(f"[Det Stage 3] SW peak {dp_pa:.0f} Pa (assumed full scale "
                           f"{cfg['calibration']['assumed_peak_pa_at_full_scale']:.0f} Pa)")
-                out = locate_drag(rcfg, dt_sw_to_mb, theta, c, n_hat_shooter, k_hat_sw, t_n, args.caliber,
-                                  dp_meas=dp_pa)
+                clipped = bool(tdoa_data.get("sw_clipped"))
+                dp_est = None
+                if clipped and dp_pa:
+                    if tdoa_data.get("dp_sw_unclipped_est") and tdoa_data.get("normalization_peak"):
+                        dp_est = (tdoa_data["dp_sw_unclipped_est"] * tdoa_data["normalization_peak"]
+                                  * cfg["calibration"]["assumed_peak_pa_at_full_scale"])
+                    print(f"[Det Stage 3] Shockwave clipped: its peak {dp_pa:.0f} Pa is a lower bound"
+                          + (f"; about {dp_est:.0f} Pa from the flat-top length" if dp_est else ""))
+                result["sw_clipped"] = clipped
+                result["sw_peak_estimate_pa"] = dp_est
+                sig_th, sig_info = direction_sigma_deg(mic_pos, c, rcfg, tdoa_data)
+                result["direction_sigma_deg"] = sig_th
+                result["direction_sigma_details"] = sig_info
+                print(f"[Det Stage 3] SW-angle uncertainty {sig_th:.2f} deg ({sig_info['source']}"
+                      + (f": SW {sig_info['sw_direction_deg']:.2f}, MB {sig_info['mb_direction_deg']:.2f}, "
+                         f"floor {sig_info['floor_deg']:.2f} deg" if "floor_deg" in sig_info else "") + ")")
+                rc = dict(rcfg, direction_sigma_deg=sig_th)
+                out = locate_drag(rc, dt_sw_to_mb, theta, c, n_hat_shooter, k_hat_sw, t_n, args.caliber,
+                                  dp_meas=dp_pa, dp_lower_bound=clipped, dp_est=dp_est)
+                nf = out.pop("n_hat_fused", None)
                 result.update(out)
+                result["n_hat_mb"] = n_hat_shooter.tolist()
+                result["azimuth_mb_deg"], result["elevation_mb_deg"] = az, el
+                if nf is not None:
+                    nf = np.asarray(nf)
+                    result["n_hat_shooter"] = nf.tolist()
+                    result["azimuth_deg"] = float(np.degrees(np.arctan2(nf[1], nf[0])))
+                    result["elevation_deg"] = float(np.degrees(np.arcsin(np.clip(nf[2], -1, 1))))
+                    result["bearing_source"] = "muzzle blast, constrained to the SW cone of the drag fit"
+                    print(f"[Det Stage 3] Bearing on the SW cone of the drag fit: azimuth="
+                          f"{result['azimuth_deg']:.2f} deg, elevation={result['elevation_deg']:.2f} deg "
+                          f"(muzzle blast alone: {az:.2f} / {el:.2f} deg; moved "
+                          f"{out.get('bearing_correction_deg', 0.0):.2f} deg)")
+                else:
+                    result["bearing_source"] = "muzzle blast"
                 if out.get("range_estimate_m") is None:
                     print("[Det Stage 3] No caliber in [bullet_reference_library] fits -- bearing-only result reported.")
                 else:

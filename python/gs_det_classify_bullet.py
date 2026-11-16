@@ -182,6 +182,10 @@ def main():
         return
 
     k_hat_sw, _ = solve_doa(mic_pos, tdoa_data["tdoa_sw_s"], c, ref_ch, side)
+    result["sw_clipped"] = bool(tdoa_data.get("sw_clipped"))
+    if result["sw_clipped"]:
+        print("[Det Stage 4] WARNING: the shockwave is clipped -- its peak is only a lower bound, so "
+              "Method B (duration + amplitude) is biased; prefer Stage 3's calibre category.")
 
     if not tdoa_data["mb_available"]:
         print("[Det Stage 4] No muzzle-blast TDOA available -- classification needs bearing, "

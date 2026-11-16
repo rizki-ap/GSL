@@ -3,7 +3,7 @@
 - **Target:** DE10-Standard (Cyclone V SX 5CSXFC6D6F31C6), fabric + HPS, or Nios V
 - **Companion to:** `timing_budget.md` (budgets) and `SIMULATION.md` (how to run the checks)
 - **Status:** Milestones A and B built and verified in simulation (Verilator / Icarus), and area-optimised (§5). Blocks marked *planned* are Milestone C or D. Nothing has been through Quartus yet.
-- **Version:** 2026-10-11 (v2 as built and area-optimised; v1, 2026-10-08, was the pre-implementation proposal)
+- **Version:** 2026-10-11 (v2 as built and area-optimised; v1, 2026-10-08, was the pre-implementation proposal); 2026-11-15: §8 added (Stage-1 feature front end, `s1fe/`)
 
 v1 → v2 changes are listed per block under **Changes vs v1**.
 
@@ -326,4 +326,23 @@ Unchanged from v1.
 | `xspec_phat/` | `xspec_phat`, `xspec_phat_unit`, rsqrt ROM |
 | `gcc_engine/` | `gcc_engine`, `gcc_loader`, `peak_search`, `cap_ring`; Milestone A testbench |
 | `stream/` | `replay_src`, `timebase`, `fe_cond`, `sw_det`, `mb_decim`, `mb_det`, `evt_sched`, `gsl_core`; Milestone B testbench |
+| `s1fe/` | Stage-1 feature front end (§8): `s1_stream`, `s1_cand`, `s1_feat`, `s1_tail`, `s1fe_top`; generator, bit-true model, testbench |
 | `old/` | Earlier `fft1024` / `gcc_phat_top` RTL, superseded |
+
+---
+
+## 8. Stage-1 feature front end (`s1fe/`, 2026-11-15)
+
+The Python Stage 1 SW / MB classifier (`python/gs_det_events.py`, `method = classify`, tuned on the Cipatat development cuts) as FPGA blocks. It is meant to replace `sw_det` / `mb_det` (§2.5, §2.7) as the event source. Full description: `s1fe/readme.md`.
+
+| Block | Function | Python it follows |
+|---|---|---|
+| `s1_stream` | Per frame: 4 band-passes per channel (20–15k, 1–4k, 150–1000, 50–4000 Hz), Hilbert envelopes, moving sums, noise-floor trackers, quiet flag | `bandpass`, `envelope`, `causal_envelope`, medians |
+| `s1_cand` | Greedy peak selection on the decimated SW / MB envelopes, ≥ 10 dB | `peak_list` |
+| `s1_feat` | Features, class (SW / MB? / -), SW onset, MB peak and onset | `EventFeatures.at`, `classify_events`, `onset`, `onset_sustained` |
+| `s1_tail` | SW echo-tail end | `detect_shots` tails |
+
+- **Status:** bit-exact against its model (`s1fe_model.py`) in Verilator on the Cipatat cuts at 51.2 kHz and resampled to 100 / 48 kHz. Not yet through Quartus; not yet connected to `gsl_core` / `gsl_mm`.
+- **Sample rate:** parameterised (`s1fe_cfg_100k.vh`, `s1fe_cfg_48k.vh`, from `gen_s1fe.py`).
+- **Agreement with Python:** `detect_shots` gives the same shots with the FPGA events on 7 of 9 development cuts (the other two are borderline cases; see `s1fe/readme.md`).
+- **Cost (estimate):** about 620 cycles per frame on one 32×32 multiplier; about 0.3–0.6 ms per candidate in the feature engine; rings about 2.3 Mbit at 100 kHz (about 1.2 Mbit at 48 kHz).

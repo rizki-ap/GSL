@@ -13,6 +13,11 @@ TDOA method ([tdoa] method):
   xcorr     (default, Nov 2026) plain cross-correlation of the band-passed event
             (SW xcorr_sw_band_hz, MB xcorr_mb_band_hz), short Tukey-tapered windows,
             sinc-upsampled x interp_factor, positive peak only.
+            xcorr_mb_band_hz may list several bands ('300,3000; 150,1000'): the MB TDOAs are
+            computed in each and the set whose pair TDOAs add up best (smallest worst closure
+            residual) is kept. The wide band times the blast more precisely when it carries
+            energy above 1 kHz (Cipatat median closure 9.8 -> 4.9 us); the low band is kept for
+            noisy shots whose upper band is buried (Cipatat shot-03: 21 vs 45 us).
   gcc_phat  GCC-PHAT on the raw windows (the original method). It fails on real
             recordings whose background noise is the same on all channels (Cipatat:
             correlation 0.8-0.9): PHAT whitens the spectrum and locks onto that zero-delay
@@ -26,6 +31,18 @@ onset silently cancels out the very TDOA this step exists to measure --
 GCC-PHAT would then always report tau=0 regardless of true bearing. The
 reference channel is chosen as whichever channel had the most reliable
 detection in Stage 1.
+
+Shockwave timing ([tdoa] sw_timing, Nov 2026):
+  onset_guided  (default) for every pair whose two channels both have a Stage 1 SW onset:
+                tau = (onset_b - onset_a) + fine, where 'fine' is the xcorr of short windows
+                (sw_og_window_pre_s / sw_og_window_post_s) placed on each channel's OWN onset,
+                searched over only +-sw_og_max_lag_s. Adding the onset difference back keeps the
+                TDOA (the design point above is about NOT adding it back). The short window ends
+                before the ground-reflected SW, so large arrays (>~0.5 m, delays up to the
+                reflection delay) no longer lock onto the reflection; on Cipatat (0.356 m) the
+                SW closure residual halves (6.2 -> 3.0 us) and the results are unchanged.
+                Pairs with a missing onset fall back to the shared window.
+  shared_window the earlier method: both windows on the reference time, lag up to the aperture.
 
 Usage
 -----
@@ -128,6 +145,12 @@ def pick_reference_channel(per_channel):
     return min(candidates, key=lambda c: c["channel"])
 
 
+def _median_key(per_channel, key):
+    """Median of |per_channel[key]| over the channels with a SW and a value, or None."""
+    v = [abs(c[key]) for c in per_channel if c.get("sw_detected") and c.get(key)]
+    return float(np.median(v)) if v else None
+
+
 def _median_tn(per_channel):
     """Median N-wave duration over the channels that measured one (s), or None."""
     v = [c["T_N"] for c in per_channel if c.get("sw_detected") and c.get("T_N")]
@@ -150,18 +173,21 @@ def tdoa_one_shot(per_channel, ctx, verbose=True):
         t_sw_txt = f"{ref['t_sw']:.5f}s" if sw_used else "none"
         print(f"[Det Stage 2] Reference channel: {ref_ch} (t_sw={t_sw_txt}, mb_reliable={ref.get('mb_reliable')})")
 
-    def band_signals(key, band):
+    def band_signals(band):
+        key = tuple(band)
         if key not in ctx["cache"]:
             ctx["cache"][key] = [bandpass(s, fs, band) for s in signals]
         return ctx["cache"][key]
 
     pairs = list(combinations(range(n_channels), 2))
 
-    def one(kind, t_ref, post=None):
+    def one(kind, t_ref, post=None, band=None):
         out = {}
         xpost = tw[f"xcorr_{kind}_window_post_s"] if post is None else post
         if method == "xcorr" and not use_peak_timing:
-            sig = band_signals(kind, tw[f"xcorr_{kind}_band_hz"])
+            if band is None:
+                band = tw["xcorr_sw_band_hz"] if kind == "sw" else tw["xcorr_mb_bands_hz"][0]
+            sig = band_signals(band)
         for (a, b) in pairs:
             if use_peak_timing:
                 ta = per_channel[a].get(f"t_{kind}") if per_channel[a].get(f"{kind}_detected") else t_ref
@@ -169,6 +195,16 @@ def tdoa_one_shot(per_channel, ctx, verbose=True):
                 lo, hi = (-0.0001, 0.0005) if kind == "sw" else (0.0005, 0.003)
                 tau = peak_timing_tdoa(signals[a], signals[b], t_axis, ta, tb, fs,
                                        search_start_s=lo, search_end_s=hi)
+            elif (method == "xcorr" and kind == "sw" and tw.get("sw_timing", "onset_guided") == "onset_guided"
+                  and per_channel[a].get("sw_detected") and per_channel[b].get("sw_detected")
+                  and per_channel[a].get("t_sw") is not None and per_channel[b].get("t_sw") is not None):
+                # onset-guided SW timing: coarse delay from each channel's own onset + a fine
+                # correction from short windows that end before the ground reflection
+                ta, tb = per_channel[a]["t_sw"], per_channel[b]["t_sw"]
+                wa = extract_window(sig[a], t_axis, ta, tw["sw_og_window_pre_s"], tw["sw_og_window_post_s"])
+                wb = extract_window(sig[b], t_axis, tb, tw["sw_og_window_pre_s"], tw["sw_og_window_post_s"])
+                tau = (tb - ta) + xcorr_tdoa(wa, wb, fs, interp_factor=tw["interp_factor"],
+                                             max_lag_s=tw["sw_og_max_lag_s"])
             elif method == "xcorr":
                 wa = extract_window(sig[a], t_axis, t_ref, tw[f"xcorr_{kind}_window_pre_s"], xpost)
                 wb = extract_window(sig[b], t_axis, t_ref, tw[f"xcorr_{kind}_window_pre_s"], xpost)
@@ -188,7 +224,21 @@ def tdoa_one_shot(per_channel, ctx, verbose=True):
     def worst(td):
         return max((abs(v) for v in closure(td).values()), default=0.0)
 
-    tdoa_mb = one("mb", ref["t_mb"]) if mb_used else {}
+    mb_bands = tw.get("xcorr_mb_bands_hz") or [(150.0, 1000.0)]
+    mb_band_used = mb_bands[0]
+    tdoa_mb = one("mb", ref["t_mb"], band=mb_band_used) if mb_used else {}
+    # several MB bands: keep the one whose pair TDOAs add up best
+    if tdoa_mb and method == "xcorr" and not use_peak_timing and len(mb_bands) > 1:
+        cand = [(worst(tdoa_mb), mb_band_used, tdoa_mb)]
+        for bd in mb_bands[1:]:
+            td = one("mb", ref["t_mb"], band=bd)
+            cand.append((worst(td), bd, td))
+        best_c = min(cand, key=lambda x: x[0])
+        if verbose:
+            print("[Det Stage 2] MB band closure: " + ", ".join(
+                f"{b[0]:.0f}-{b[1]:.0f} Hz {w * 1e6:.0f} us" for w, b, _ in cand)
+                + f" -> {best_c[1][0]:.0f}-{best_c[1][1]:.0f} Hz used")
+        _, mb_band_used, tdoa_mb = best_c
     mb_post_used = tw.get("xcorr_mb_window_post_s")
     # The MB window is long (it must hold the blast's negative phase and ground reflection), so
     # another event can fall into it: in a burst, the SW or an echo of a later round. Then the
@@ -198,7 +248,7 @@ def tdoa_one_shot(per_channel, ctx, verbose=True):
         full = tw["xcorr_mb_window_post_s"]
         best = (worst(tdoa_mb), full, tdoa_mb)
         for frac in (0.5, 0.25):
-            td = one("mb", ref["t_mb"], post=full * frac)
+            td = one("mb", ref["t_mb"], post=full * frac, band=mb_band_used)
             if worst(td) < best[0]:
                 best = (worst(td), full * frac, td)
         if verbose:
@@ -222,9 +272,12 @@ def tdoa_one_shot(per_channel, ctx, verbose=True):
                 dt_sw_to_mb_s=(ref["t_mb"] - ref["t_sw"]) if (mb_used and sw_used) else None,
                 dp_sw_ref_channel=ref.get("dP_sw"), t_n_sw_ref_channel=ref.get("T_N"),
                 t_n_sw_median=_median_tn(per_channel),
+                sw_clipped=any(bool(c.get("sw_clipped")) for c in per_channel if c.get("sw_detected")),
+                dp_sw_unclipped_est=_median_key(per_channel, "dP_sw_unclipped_est"),
                 dp_mb_ref_channel=ref.get("dP_mb"), tdoa_sw_s=tdoa_sw, tdoa_mb_s=tdoa_mb,
                 sw_consistency_residual_s=consistency_sw, mb_consistency_residual_s=consistency_mb,
-                mb_window_post_s=mb_post_used)
+                mb_window_post_s=mb_post_used,
+                mb_band_hz=list(mb_band_used) if tdoa_mb and method == "xcorr" and not use_peak_timing else None)
 
 
 def main():
@@ -270,7 +323,8 @@ def main():
         raise SystemExit(f"[Det Stage 2] unknown [tdoa] method '{method}' (xcorr or gcc_phat)")
     method_label = ("peak-timing (deconvolved signal)" if use_peak_timing else
                     "cross-correlation of the band-passed event" if method == "xcorr" else "GCC-PHAT")
-    print(f"[Det Stage 2] TDOA method: {method_label}")
+    print(f"[Det Stage 2] TDOA method: {method_label}"
+          + (f"; SW timing: {tw.get('sw_timing', 'onset_guided')}" if method == "xcorr" and not use_peak_timing else ""))
     ctx = dict(signals=signals, t_axis=t_axis, fs=fs, tw=tw, method=method,
                use_peak_timing=use_peak_timing, max_lag=max_lag, cache={})
 
@@ -303,6 +357,7 @@ def main():
         source_prepared_json=args.prepared_json,
         reference_channel=ref_ch,
         tdoa_method=("peak_timing" if use_peak_timing else method),
+        sw_timing=(None if use_peak_timing or method != "xcorr" else tw.get("sw_timing", "onset_guided")),
         sample_rate_hz=fs,
         n_channels=n_channels,
         sw_available=main_shot["sw_available"],
@@ -314,10 +369,13 @@ def main():
         normalization_peak=prep.get("normalization_peak"),
         t_n_sw_ref_channel=main_shot["t_n_sw_ref_channel"],
         t_n_sw_median=main_shot["t_n_sw_median"],
+        sw_clipped=main_shot["sw_clipped"],
+        dp_sw_unclipped_est=main_shot["dp_sw_unclipped_est"],
         dp_mb_ref_channel=main_shot["dp_mb_ref_channel"],
         tdoa_sw_s=tdoa_sw,
         tdoa_mb_s=tdoa_mb,
         sw_consistency_residual_s=main_shot["sw_consistency_residual_s"],
+        mb_band_hz=main_shot.get("mb_band_hz"),
         mb_consistency_residual_s=main_shot["mb_consistency_residual_s"],
         n_shots=max(1, len(shots_out)),
         shots=shots_out,

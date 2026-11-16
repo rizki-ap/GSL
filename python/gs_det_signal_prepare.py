@@ -339,11 +339,13 @@ def mb_deadline(library, mach_min, temp_c, max_range_m):
 
 
 def sw_only_category(t_n_s, dp_pa, c, library, t_n_offset_s=0.0, mach_min=1.1,
-                     p_atm=101325.0, b_range=(0.5, 200.0), tol_log=0.1):
+                     p_atm=101325.0, b_range=(0.5, 200.0), tol_log=0.1, dp_lower_bound=False):
     """Calibre category from the shockwave alone (no muzzle blast yet): the Whitham duration
     and peak pressure, with the bullet's Mach unknown between mach_min and its muzzle Mach.
     For each library variant and Mach the miss distance follows from the peak pressure; the
     misfit is |ln(T_N predicted / T_N measured)|. Category = that of the best variant.
+    dp_lower_bound (clipped SW): the true peak is at least dp_pa, so every miss distance up to
+    the one that gives dp_pa is allowed.
     Returns dict(category, misfit, per_category misfits, ambiguous_with) or None."""
     if not t_n_s or not dp_pa or t_n_s <= t_n_offset_s or dp_pa <= 0:
         return None
@@ -355,6 +357,11 @@ def sw_only_category(t_n_s, dp_pa, c, library, t_n_offset_s=0.0, mach_min=1.1,
             continue
         M = np.linspace(mach_min, v0 / c, 60)
         b = (K_P_WHITHAM * p_atm * (M ** 2 - 1) ** 0.125 * bl["d"] / (bl["L"] ** 0.25 * dp_pa)) ** (4.0 / 3.0)
+        if dp_lower_bound:          # any miss distance from b_range[0] up to b(dp) fits the peak
+            fr = np.linspace(0.0, 1.0, 25)[:, None]
+            bmax = np.minimum(b, b_range[1])[None, :]
+            b = b_range[0] + fr * (bmax - b_range[0])
+            M = np.broadcast_to(M[None, :], b.shape)
         ok = (b >= b_range[0]) & (b <= b_range[1])
         if not ok.any():
             continue
@@ -389,20 +396,23 @@ def load_det_config(path, mic_config=None):
                       "mb_in_tail": "false", "supersonic_only": "true", "multi_shot": "true", "direction_gate_deg": "20.0",
                       "pair_tol_ms": "8.0", "pair_tol_frac": "0.02", "min_dt_s": "0.030",
                       "max_dt_s": "auto", "deadline_min_temp_c": "5.0", "deadline_margin": "0.05",
-                      "deadline_max_range_m": "2000.0", "sw_train_db": "12.0",
+                      "deadline_max_range_m": "1000.0", "sw_train_db": "12.0",
                       "min_shot_interval_s": "0.090", "tail_hf_allowance_db": "3.0",
                       "mb_tail_max_angle_deg": "75.0"},
         "tdoa": {"method": "xcorr", "interp_factor": "16",
                  "sw_window_pre_s": "0.003", "sw_window_post_s": "0.015",
                  "mb_window_pre_s": "0.006", "mb_window_post_s": "0.080", "max_lag_s": "0.001",
-                 "xcorr_sw_band_hz": "1000,8000", "xcorr_mb_band_hz": "150,1000",
+                 "xcorr_sw_band_hz": "1000,8000", "xcorr_mb_band_hz": "300,3000; 150,1000",
                  "xcorr_sw_window_pre_s": "0.0015", "xcorr_sw_window_post_s": "0.003",
                  "xcorr_mb_window_pre_s": "0.005", "xcorr_mb_window_post_s": "0.030",
-                 "mb_closure_tol_s": "0.00005"},
+                 "mb_closure_tol_s": "0.00005", "sw_timing": "onset_guided",
+                 "sw_og_window_pre_s": "0.0003", "sw_og_window_post_s": "0.0006",
+                 "sw_og_max_lag_s": "0.00015"},
         "bullet_reference_library": {"calibers": "5.56_NATO,7.62_NATO",
                                       "5.56_NATO_d": "0.0057", "5.56_NATO_L": "0.023", "5.56_NATO_v0": "940",
                                       "7.62_NATO_d": "0.00782", "7.62_NATO_L": "0.0285", "7.62_NATO_v0": "850"},
-        "calibration": {"assumed_peak_pa_at_full_scale": "1520.0"},
+        "calibration": {"assumed_peak_pa_at_full_scale": "1520.0", "sw_clip_pa": "0",
+                        "clip_flat_samples": "3"},
         "deconvolution": {"enabled": "false", "calibration_wav": "",
                           "sweep_f0_hz": "40.0", "sweep_f1_hz": "20000.0",
                           "sweep_duration_s": "1.0", "rir_length_s": "2.0",
@@ -442,6 +452,9 @@ def load_det_config(path, mic_config=None):
     fs_key = f"assumed_peak_pa_at_full_scale.{geometry.get('mic_config', '')}"
     fs_pa = (cp.getfloat("calibration", fs_key) if cp.has_option("calibration", fs_key)
              else cp.getfloat("calibration", "assumed_peak_pa_at_full_scale"))
+    clip_key = f"sw_clip_pa.{geometry.get('mic_config', '')}"
+    clip_pa = (cp.getfloat("calibration", clip_key) if cp.has_option("calibration", clip_key)
+               else cp.getfloat("calibration", "sw_clip_pa"))
 
     cfg = {
         "geometry": geometry,
@@ -480,12 +493,18 @@ def load_det_config(path, mic_config=None):
                            noise_window_s=cp.getfloat("detection", "noise_window_s")),
         "tdoa": dict(method=cp.get("tdoa", "method").strip().lower().replace("-", "_"),
                      xcorr_sw_band_hz=_parse_band(cp.get("tdoa", "xcorr_sw_band_hz")),
-                     xcorr_mb_band_hz=_parse_band(cp.get("tdoa", "xcorr_mb_band_hz")),
+                     # MB: one band, or several 'lo,hi; lo,hi' -- Stage 2 keeps the most consistent
+                     xcorr_mb_bands_hz=[_parse_band(b) for b in cp.get("tdoa", "xcorr_mb_band_hz").split(";")
+                                        if b.strip()],
                      xcorr_sw_window_pre_s=cp.getfloat("tdoa", "xcorr_sw_window_pre_s"),
                      xcorr_sw_window_post_s=cp.getfloat("tdoa", "xcorr_sw_window_post_s"),
                      xcorr_mb_window_pre_s=cp.getfloat("tdoa", "xcorr_mb_window_pre_s"),
                      xcorr_mb_window_post_s=cp.getfloat("tdoa", "xcorr_mb_window_post_s"),
                      mb_closure_tol_s=cp.getfloat("tdoa", "mb_closure_tol_s"),
+                     sw_timing=cp.get("tdoa", "sw_timing").strip().lower().replace("-", "_"),
+                     sw_og_window_pre_s=cp.getfloat("tdoa", "sw_og_window_pre_s"),
+                     sw_og_window_post_s=cp.getfloat("tdoa", "sw_og_window_post_s"),
+                     sw_og_max_lag_s=cp.getfloat("tdoa", "sw_og_max_lag_s"),
                      interp_factor=cp.getint("tdoa", "interp_factor"),
                      sw_window_pre_s=cp.getfloat("tdoa", "sw_window_pre_s"),
                      sw_window_post_s=cp.getfloat("tdoa", "sw_window_post_s"),
@@ -493,7 +512,8 @@ def load_det_config(path, mic_config=None):
                      mb_window_post_s=cp.getfloat("tdoa", "mb_window_post_s"),
                      max_lag_s=cp.getfloat("tdoa", "max_lag_s")),
         "bullet_reference_library": bullet_library,
-        "calibration": dict(assumed_peak_pa_at_full_scale=fs_pa,
+        "calibration": dict(assumed_peak_pa_at_full_scale=fs_pa, sw_clip_pa=clip_pa,
+                            clip_flat_samples=cp.getint("calibration", "clip_flat_samples"),
                             t_n_offset_s=(cp.getfloat("range", "t_n_offset_s")
                                           if cp.has_option("range", "t_n_offset_s") else 0.0),
                             mach_min=(cp.getfloat("range", "mach_min")
@@ -517,7 +537,8 @@ def load_det_config(path, mic_config=None):
     if det["max_dt_s"] == "auto":
         det["max_dt_s"] = worst * (1.0 + det["deadline_margin"]) if worst > 0 else 5.0
         det["max_dt_source"] = (f"auto: longest SW->MB delay {worst:.3f} s (bullet library, "
-                                f"{det['deadline_min_temp_c']:g} C, Mach >= {cfg['calibration']['mach_min']:g}) "
+                                f"{det['deadline_min_temp_c']:g} C, Mach >= {cfg['calibration']['mach_min']:g}, "
+                                f"shooter <= {det['deadline_max_range_m']:g} m) "
                                 f"+ {100 * det['deadline_margin']:g} %")
     else:
         det["max_dt_s"] = float(det["max_dt_s"])
@@ -693,9 +714,21 @@ def refine_channels(normalized, t_axis, fs, cfg, noise_window_s, ev):
             # 2 x (peak -> first zero crossing) in whole samples came out 20-40 % short on
             # Cipatat (156 us where 220-270 us are measured), which picked the wrong calibre.
             t_n = gs_det_events.nwave_duration(sig, fs, k)
-            ch.update(sw_detected=True, t_sw=float(t_axis[k]),
-                      dP_sw=float(sw_win[0]) if len(sw_win) else None,
-                      T_N=t_n if np.isfinite(t_n) else None)
+            # clipped shockwave (overloaded microphone or ADC): a flat top of several samples.
+            # Its peak is then only a lower bound of the true peak (see Stage 3).
+            run = gs_det_events.sw_flat_top(sig, fs, k)
+            # Peak of a clipped N-wave from the length of its flat top: the N-wave falls linearly
+            # from +P to -P over T_N, so it stays above the clip level C for tau = T_N (1 - C/P) / 2,
+            # i.e. P = C / (1 - 2 tau / T_N). tau = flat-top length (samples / fs).
+            dp = float(sw_win[0]) if len(sw_win) else None
+            dp_est = None
+            if dp is not None and run >= 2 and np.isfinite(t_n) and t_n > 0:
+                f = 1.0 - 2.0 * (run / fs) / t_n
+                dp_est = dp / f if f > 0.15 else None
+            ch.update(sw_detected=True, t_sw=float(t_axis[k]), dP_sw=dp, dP_sw_unclipped_est=dp_est,
+                      T_N=t_n if np.isfinite(t_n) else None,
+                      sw_flat_samples=run,
+                      sw_clipped=bool(run >= cfg["calibration"]["clip_flat_samples"]))
         if ev["t_mb"] is not None:
             # search back as far as the array-level onset lies before its peak (+ max TDOA)
             back = (ev["mb_idx"] / fs - ev["t_mb"]) + max_tdoa + 0.002
@@ -922,9 +955,15 @@ def main():
         dps = [abs(ch["dP_sw"]) for ch in sw_ch if ch.get("dP_sw")]
         t_n = float(np.median(tns)) if tns else None
         dp_pa = float(np.median(dps)) * peak * fs_pa if dps else None
+        # clipped SW: a flat top, or a peak at the microphone's known overload level
+        clip_pa = cfg["calibration"]["sw_clip_pa"]
+        for ch in sw_ch:
+            if clip_pa > 0 and ch.get("dP_sw") and abs(ch["dP_sw"]) * peak * fs_pa >= 0.9 * clip_pa:
+                ch["sw_clipped"] = True
+        q["sw_clipped"] = any(ch.get("sw_clipped") for ch in sw_ch)
         cat = sw_only_category(t_n, dp_pa, cfg["physics"]["speed_of_sound"], cfg["bullet_reference_library"],
                                cfg["calibration"]["t_n_offset_s"], cfg["calibration"]["mach_min"],
-                               cfg["physics"]["atmospheric_pressure_pa"])
+                               cfg["physics"]["atmospheric_pressure_pa"], dp_lower_bound=q["sw_clipped"])
         deadline = q["t_sw_s"] + det["max_dt_s"]
         q["early_report"] = dict(
             t_report_s=q["t_sw_s"], sw_direction=q.get("sw_direction"),
@@ -932,9 +971,14 @@ def main():
             caliber_category_sw_only=cat["category"] if cat else None,
             caliber_category_sw_only_misfit=cat["misfit_log"] if cat else None,
             caliber_category_sw_only_ambiguous_with=cat["ambiguous_with"] if cat else None,
+            sw_clipped=q["sw_clipped"],
             mb_deadline_s=deadline)
         q["t_final_report_s"] = (q["t_mb_s"] + mb_win) if q["t_mb_s"] is not None else deadline + mb_win
         f = lambda v: "--" if v is None else f"{v:.3f}"
+        if q["sw_clipped"]:
+            print(f"  shot {q['index']}: shockwave CLIPPED on "
+                  f"{sum(bool(ch.get('sw_clipped')) for ch in sw_ch)}/{len(sw_ch)} channels -- its peak "
+                  f"({dp_pa:.0f} Pa) is only a lower bound" if dp_pa else "")
         print(f"  shot {q['index']} early report at {q['t_sw_s']:.3f}s: supersonic, category (SW only) "
               f"{cat['category'] if cat else '--'}"
               + (f" (also possible: {', '.join(cat['ambiguous_with'])})" if cat and cat['ambiguous_with'] else "")

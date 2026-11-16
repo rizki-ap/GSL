@@ -6,9 +6,15 @@ Test-only use of the generator -- the detector itself never imports it."""
 import numpy as np
 from gs_gen_physic import shock_geometry_drag, BULLET_LIBRARY
 from gs_det_shooter_locator import fit_range_drag, pilar_v_exact, RANGE_DEFAULTS
-RCFG = {k: (float(v) if k not in ('model', 'default_caliber', 'lam_temperature_scaling') else v)
-        for k, v in RANGE_DEFAULTS.items()}
+def _num(v):
+    try:
+        return float(v)
+    except ValueError:
+        return v                                   # 'drag', 'true', 'auto', ...
+RCFG = {k: _num(v) for k, v in RANGE_DEFAULTS.items()}
 RCFG['n_grid'] = int(RCFG['n_grid'])
+if not isinstance(RCFG['direction_sigma_deg'], float):
+    RCFG['direction_sigma_deg'] = 1.5              # 'auto' needs an array and a shot; fixed here
 
 C = 347.0
 rng = np.random.default_rng(1)
@@ -53,7 +59,7 @@ def const_range(sc):
 print(f"{'cal':10s} {'D':>5s} {'b':>4s} | {'M_emit':>6s} | {'drag, matched':>13s} {'miss est':>8s} | "
       f"{'lam -20%':>8s} {'lam +20%':>8s} {'v0 -3%':>7s} | {'1deg noise':>10s} | {'constant*':>9s}")
 for cal in ["5.56_NATO", "7.62_NATO", "12.7_NATO"]:
-    for D in [100, 200, 400, 600, 800, 1200, 2000]:      # project range: up to 2000 m
+    for D in [100, 200, 400, 600, 800, 1000]:      # project range: up to 1000 m
         for b in [5, 20]:
             sc = scenario(cal, D, b, 30)
             if sc is None:

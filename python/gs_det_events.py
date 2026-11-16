@@ -141,12 +141,20 @@ def _width50(e, pk, fs, max_s):
 
 
 def _rise_ms(xbb, ph, fs):
-    """10-90 % rise of the signed broadband pressure at the event, median over channels."""
+    """10-90 % rise of the signed broadband pressure at the event's LEADING excursion, median
+    over channels. The leading excursion is the first one reaching half the largest |p| in the
+    window (its extreme within 0.15 ms). Nov 2026: taking the largest |p| itself measured an
+    N-wave's linear ramp instead of its front whenever the rear shock was the larger one (a
+    clipped front, a front rounded by absorption): ~0.4 x T_N, e.g. 0.15 ms, and the shockwave
+    was missed."""
     out = []
     for ch in range(xbb.shape[1]):
         s = xbb[:, ch]
         w0, w1 = max(0, ph - int(0.001 * fs)), ph + int(0.001 * fs)
-        p = w0 + int(np.argmax(np.abs(s[w0:w1])))
+        a = np.abs(s[w0:w1])
+        first = w0 + int(np.flatnonzero(a >= 0.5 * a.max())[0])
+        q1 = min(w1, first + int(0.00015 * fs) + 1)
+        p = first + int(np.argmax(np.sign(s[first]) * s[first:q1]))
         v = s[p]
         seg = np.sign(v) * s[max(0, p - int(0.005 * fs)):p + 1]
         lo = np.flatnonzero(seg < 0.1 * abs(v))
@@ -327,6 +335,28 @@ def detect_sw_mb(x, fs, params=None, verbose=False):
     return res
 
 
+def sw_flat_top(sig, fs, k_peak, min_run=3, tol=0.005, span_s=0.0006):
+    """Longest run of consecutive samples, from just before the SW peak to span_s after it,
+    whose magnitude stays within tol of the window's largest magnitude with the same sign:
+    a clipped (flattened) shockwave. Returns the run length in samples."""
+    a, b = max(0, k_peak - int(0.0002 * fs)), min(len(sig), k_peak + int(span_s * fs))
+    w = np.asarray(sig[a:b], float)
+    if len(w) < min_run:
+        return 0
+    best = 0
+    for s in (1.0, -1.0):
+        m = s * w
+        top = m.max()
+        if top <= 0:
+            continue
+        run = cur = 0
+        for v in m >= (1.0 - tol) * top:
+            cur = cur + 1 if v else 0
+            run = max(run, cur)
+        best = max(best, run)
+    return int(best)
+
+
 def nwave_duration(sig, fs, k_onset, up=8, hp_hz=100.0, max_tn_s=0.0008):
     """N-wave duration T_N (s) of one channel, sub-sample: front shock (steepest rise) to rear
     shock (steepest rise after the minimum). The signal around the onset sample k_onset is
@@ -381,7 +411,7 @@ SHOT_DEFAULTS = dict(
     direction_gate_deg=20.0,   # an event further than this from the shooter direction is an echo
     pair_tol_ms=8.0,           # SW -> MB delay tolerance between rounds (at least) ...
     pair_tol_frac=0.02,        # ... or this fraction of the delay
-    max_dt_s=5.0,              # longest SW -> MB delay considered (2000 m: at most ~3.5 s)
+    max_dt_s=5.0,              # longest SW -> MB delay considered (Stage 1 passes [detection] max_dt_s)
     min_dt_s=0.030,            # shortest SW -> MB delay (a SW's own LF body follows within 25 ms)
     sw_train_db=12.0,          # SWs within this of the strongest form the burst train
     mb_tail_max_angle_deg=75.0,  # one SW, MB in its echo tail: accepted if SW and MB come from
