@@ -168,12 +168,12 @@ Bearing is unaffected by clipping. Real capsule overload (sigma-delta instabilit
 
 **Verdict:** good for developing and testing the pipeline (azimuth, detection, range), not for the accuracy target (2° / 2° / 10 %). Elevation is limited by the flat board and calibre by clipping.
 
-### Zenodo dataset (UMA-8 recordings by others)
-`sound/Zenodo/`: 40 mono recordings, the mean of the UMA-8 channels, at 9–27 m. 229 labelled shots, muzzle blast only (Raspberry Pi Zero W + UMA-8 v2, Eastern Florida State College range, 2021).
+### Kabealo dataset (UMA-8 recordings by others)
+`sound/Kabealo/` (R. Kabealo et al., Zenodo record 7004819): 40 mono recordings, the mean of the UMA-8 channels, at 9–27 m. 229 labelled shots, muzzle blast only (Raspberry Pi Zero W + UMA-8 v2, Eastern Florida State College range, 2021).
 
 The dataset's 7 channels per recording are stored as separate files, and their relative timing is not physical:
 
 - fixed offsets of 0.4–4 ms between channels, more than the 0.25 ms the array allows;
 - or plane-wave fits at 1000–2500 m/s.
 
-So only the mono mix is used, as a negative test set under the supersonic-only rule (`sound/Zenodo/metadata.md`).
+So only the mono mix is used, as a negative test set under the supersonic-only rule (`sound/Kabealo/metadata.md`).

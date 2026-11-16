@@ -1,8 +1,8 @@
-# Zenodo gunshot dataset – metadata
+# Kabealo gunshot dataset – metadata
 
-A curated subset of the "Edge-collected gunshot audio" dataset, kept as a **muzzle-blast-only detection and classification test set** (Nov 2026; it replaces the earlier 5 per-channel recordings).
+A curated subset of the "Edge-collected gunshot audio" dataset by R. Kabealo et al. (published on Zenodo; the folder is named after the collector because several datasets come from Zenodo; it was called `Zenodo/` until 16 Nov 2026), kept as a **muzzle-blast-only detection and classification test set** (Nov 2026; it replaces the earlier 5 per-channel recordings).
 
-- **Data:** https://zenodo.org/records/7004819 (the full set, 1 993 WAVs, is kept outside the repo in the Dataset-online `Zenodo` folder)
+- **Data:** https://zenodo.org/records/7004819 (Zenodo record 7004819; the full set, 1 993 WAVs, is kept outside the repo in the Dataset-online `Zenodo` folder)
 - **Paper:** Kabealo et al., *Data in Brief* 48 (2023) 109091, https://doi.org/10.1016/j.dib.2023.109091 (copy in this folder)
 - **Dataset metadata:** `gunshot-audio-all-metadata.csv` (semicolon-separated, all files of the full set)
 
@@ -11,7 +11,7 @@ A curated subset of the "Edge-collected gunshot audio" dataset, kept as a **muzz
 | | |
 |---|---|
 | Recordings | 40: 10 per firearm, 229 labelled shots |
-| Naming | `zen_<firearm>_<recorder>_<distance>ft_<direction>_s<session>_<uuid8>.wav` |
+| Naming | `zen_<firearm>_<recorder>_<distance>ft_<direction>_s<session>_<uuid8>.wav` (the `zen_` prefix dates from the old folder name; `labels.csv` uses the same names) |
 | Format | mono, 44.1 kHz, 32-bit float, 3.1–11.8 s; the UMA-8 array's **mean channel**, copied unchanged |
 | Labels | `labels.csv`: firearm, calibre, recorder, distance, direction, session, time stamp, number of shots, **shot times (s)**, weakest labelled shot (dB above the median level), clipped samples, source file |
 

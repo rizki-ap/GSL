@@ -44,7 +44,7 @@ https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
   - `Cipatat/` — PILAR-V test-range recordings (4 ch, 51.2 kHz, SW + MB, 88–1470 m); the main real dataset
   - `Cipatat_clean/` — clean synthetic twins of the Cipatat development shots (`util_gen_cipatat_clean.py`)
   - `NIJ/` — AR-15 and .308 at 500 kHz, 12 mics on a 3 m semicircle around the gun (muzzle blast + near-field N-wave)
-  - `Zenodo/` — 40 mono UMA-8 recordings at 9–27 m, 229 labelled shots, muzzle blast only
+  - `Kabealo/` — 40 mono UMA-8 recordings at 9–27 m, 229 labelled shots, muzzle blast only (R. Kabealo et al., Zenodo record 7004819; folder named `Zenodo/` until 16 Nov 2026)
   - `Cadre/` — sample of the Cadre forensics dataset (M16)
 
 ## Repository Layout
@@ -208,7 +208,7 @@ project's own tools — not guesses:
    Mach numbers tolerate LARGER miss distances geometrically (narrower cone
    angle means larger β), counter to naive intuition.
 8. **Channel quality issues found in the real datasets**: in the earlier
-   per-channel Zenodo files (Ruger and Glock; removed from `/sound` in Nov
+   per-channel Kabealo files (Ruger and Glock; removed from `/sound` in Nov
    2026 because their inter-channel timing is not physical) ch1 showed a
    consistent polarity inversion, suggesting a fixed wiring characteristic
    at that array position rather than a one-off fault. `util_get_accoustic_param.py
@@ -216,7 +216,7 @@ project's own tools — not guesses:
    the array's own consensus mean.
 
 9. **Echoes and bursts overlap in time** (Nov 2026). Outdoor echoes arrive
-   25–200 ms after a shot (Zenodo: median 95 ms); rounds at the project's
+   25–200 ms after a shot (Kabealo: median 95 ms); rounds at the project's
    maximum of 600 rpm are 100 ms apart. `detect_shots` separates them by SW
    pairing (supersonic), by direction (array), and, for blast-only shots, by
    the 600 rpm limit (of two blasts closer than 90 ms the weaker is dropped).
@@ -225,7 +225,7 @@ project's own tools — not guesses:
    supersonic 24–25/25 rounds and no false shots in every case;
    subsonic with sparse echoes 25/25 rounds and no false shots with an array
    (5–10 false without); subsonic with dense echoes 20–25/25 rounds and
-   0–9 false shots. Zenodo (mono, blast only): 218 of 229 shots found,
+   0–9 false shots. Kabealo (mono, blast only): 218 of 229 shots found,
    160 extra events (before the 90 ms rule: 930), 106 of them flagged
    `echo_risk`. Cipatat: shot-04 5/5 rounds, shot-17 5/5 shots.
    Near shots: a blast inside the SW's echo tail (50–100 m) is accepted when
@@ -289,7 +289,7 @@ project's own tools — not guesses:
 14. **Generator shots near the limits** (Nov 2026). Weak shocks near Mach 1.1
    rise slower: generated 7.62×39 at 350 m 0.095 ms, 12.7 mm at 800 m
    0.085 ms (10–90 %), so `sw_max_rise_ms` was raised from 0.08 to 0.10 ms
-   (Cipatat unchanged, Zenodo blasts taken as SW still 1 of 229). With it:
+   (Cipatat unchanged, Kabealo blasts taken as SW still 1 of 229). With it:
    7.62×39 at 350 m, 5.56 at 600 m and 12.7 mm at 800 m are found and
    located within 1 % and 0.3°; 7.62×39 at 400 m has no shockwave left
    (bullet below Mach 1.1) and is correctly not reported. Still failing:
@@ -338,7 +338,7 @@ project's own tools — not guesses:
    absorption: 12.7 shots in the generator), it measured the N-wave's linear
    ramp, ~0.4 × T_N ≈ 0.15 ms. It now measures the leading excursion (the
    first reaching half the largest |p|). Cipatat rises unchanged (0.039–0.059
-   ms); Zenodo blasts unchanged (227 of 229 as MB, file-level results equal).
+   ms); Kabealo blasts unchanged (227 of 229 as MB, file-level results equal).
 
 17. **Small arrays and better timing** (Nov 2026; IM73A135 study, see the
    claude.ai project docs `claude/array-geometry-design.md` and

@@ -12,7 +12,7 @@ Publication Reference :
 Gunshot Recording Dataset :
 - https://zenodo.org/record/7004819 ; Publication : https://doi.org/10.1016/j.dib.2023.109091
 - https://cadreforensics.com/audio/
-- data in /sound (Cipatat, Cipatat_clean, NIJ, Zenodo, Cadre; see sound/readme.md)
+- data in /sound (Cipatat, Cipatat_clean, NIJ, Kabealo, Cadre; see sound/readme.md)
 
 Target Implementation Component Data :
 - in /devices
