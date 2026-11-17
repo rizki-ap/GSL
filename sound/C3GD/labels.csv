@@ -1,0 +1,21 @@
+file,calibre,platform,cartridge,muzzle_velocity_ms,event,mic,recorder,phone,distance_m,azimuth_deg,samples,content,t_first_s,t_mb_s,sw_mb_dt_ms,gsl_stage1_mono,split
+12-nj_farm_2-aero_upper-bluebell_COMICA-g0lloh71ako8_14-0.wav,5.56x45mm,aero_upper,hornady_frontier_556_68gr,902,nj_farm_2,bluebell_COMICA,Comica EJoy Uni Pro TX,0,84.0,0.0,48000,SW+MB,0.1,0.2337,133.7,SW only,train
+1-nj_farm_2-radical_ar15_upper-bluebell_COMICA-g0lloh71ako8_12-0.wav,.223 Remington,radical_ar15_upper,hornady_crit_def_223_73gr,850,nj_farm_2,bluebell_COMICA,Comica EJoy Uni Pro TX,0,84.0,0.0,48000,SW+MB,0.1,0.2142,114.3,SW only,train
+13-nj_farm_2-savage_magpul_hunter_110-bluebell_COMICA-g0lloh71ako8_6-0.wav,6.5 Creedmoor,savage_magpul_hunter_110,hornady_match_140gr,826,nj_farm_2,bluebell_COMICA,Comica EJoy Uni Pro TX,0,84.0,0.0,48000,SW+MB,0.1,0.2119,111.9,SW+MB,train
+14-nj_farm_2-ak_47-bluebell_COMICA-kghnh22m1enr_0-0.wav,7.62x39mm,ak_47,tela_124gr_fmj,710,nj_farm_2,bluebell_COMICA,Comica EJoy Uni Pro TX,0,84.0,0.0,48000,SW+MB,0.1,0.2125,112.5,SW+MB,train
+13-nj_farm-savage_mh110-JON-U8Ee7IPiAWho-0.wav,6.5 Creedmoor,savage_mh110,sb_ta_65CD_140,810,nj_farm,JON,Samsung Galaxy Tab A9+,1,61.0,34.0,22050,SW+MB,0.0459,0.1106,64.7,MB only,train
+12-ny_gravel_pit-sw_mp15-JON-Qoar7WPiWXH6-0.wav,5.56x45mm,sw_mp15,winchester_tp_556NATO_55,969,ny_gravel_pit,JON,Samsung Galaxy Tab A9+,1,56.0,27.0,22050,SW+MB,0.1393,0.1809,41.6,MB only,train
+12-oh_farm-hk_MR556-PIXEL-qvFs07XmzXK0-0.wav,5.56x45mm,hk_MR556,unk_556NATO_77,,oh_farm,PIXEL,Google Pixel 7,1,80.0,0.0,48000,SW+MB,0.0928,0.1754,82.5,MB only,train
+15-oh_farm-lmt_ar10-PIXEL-R4Eu8tFn3QLJ-0.wav,7.62x51mm,lmt_ar10,hsm_762NATO_150,853,oh_farm,PIXEL,Google Pixel 7,1,80.0,0.0,48000,SW+MB,0.0991,0.1902,91.1,MB only,train
+16-oh_farm-7mm_Mauser-PIXEL-ZzzwBNsTmh6o-0.wav,7x57mm Mauser,7mm_Mauser,ppu_rl_757m_139,810,oh_farm,PIXEL,Google Pixel 7,1,80.0,0.0,48000,SW+MB,0.1022,0.204,101.8,MB only,train
+11-oh_farm-marlin_1895-PIXEL-nJ2_AlFa5fgM-0.wav,45-70,marlin_1895,federal_ps_4570_300,564,oh_farm,PIXEL,Google Pixel 7,1,80.0,0.0,48000,SW+MB,0.1106,0.163,52.4,MB only,train
+12-nj_farm_2-aero_upper-lilypad_SAMSON-3qq3r3ac4nkr_14-0.wav,5.56x45mm,aero_upper,hornady_frontier_556_68gr,902,nj_farm_2,lilypad_SAMSON,Samson Satellite,0,15.0,45.0,48000,SW+MB merged,0.1,,,MB only,train
+10-nj_farm_2-mcmillan_g30-acorn_DOM2-6r26hd71ko7e_10-0.wav,28 Nosler,mcmillan_g30,trophy_grade_160gr,1006,nj_farm_2,acorn_DOM2,MOVO DOM2-USB,0,50.0,-17.0,48000,SW + echoes,0.1001,,,MB only,train
+12-oh_farm-hk_MR556-ERIN-pUYD91DvHy1e-0.wav,5.56x45mm,hk_MR556,unk_556NATO_77,,oh_farm,ERIN,DJI AST01,0,33.0,143.0,48000,MB only,0.0871,,,MB only,train
+15-oh_farm-lmt_ar10-ERIN-4yw5CT7ttEZV-0.wav,7.62x51mm,lmt_ar10,hsm_762NATO_150,853,oh_farm,ERIN,DJI AST01,0,33.0,143.0,48000,MB only,0.0974,,,MB only,train
+2-oh_farm-custom_ar15_300BLK_rb-ERIN-JT9NHIATnzMQ-0.wav,.300 AAC Blackout,custom_ar15_300BLK_rb,winchester_ss_300BLK_200,323,oh_farm,ERIN,DJI AST01,0,33.0,143.0,48000,MB only,0.0959,,,MB only,test
+4-oh_farm-walther_ppk-ERIN-Zebxrb59DRZL-0.wav,.380 ACP,walther_ppk,blazer_380ACP_95,288,oh_farm,ERIN,DJI AST01,0,33.0,143.0,48000,MB only,0.0996,,,MB only,train
+3-nj_farm_2-tauros_856-bluebell_COMICA-pabeo8851nss_15-0.wav,.38 Special,tauros_856,hand_load_148gr,,nj_farm_2,bluebell_COMICA,Comica EJoy Uni Pro TX,0,84.0,0.0,48000,MB only,0.1009,,,SW only,train
+0-nj_farm_2-savage_mk2-lilypad_SAMSON-3qq3r3ac4nkr_50-0.wav,.22 LR,savage_mk2,federal_automatch_40gr,366,nj_farm_2,lilypad_SAMSON,Samson Satellite,0,15.0,45.0,48000,.22 LR,0.1003,,,SW only,train
+12-nj_farm_2-aero_upper-calla_AKG-4fjlchfg107s_15-0.wav,5.56x45mm,aero_upper,hornady_frontier_556_55gr,988,nj_farm_2,calla_AKG,AKG C44-USB,0,84.0,0.0,48000,SW in wind noise,0.1,,,none,train
+12-ny_gravel_pit-sw_mp15-CAROL-0_Wi_Q_SxFPx-0.wav,5.56x45mm,sw_mp15,winchester_tp_556NATO_55,969,ny_gravel_pit,CAROL,Tascam DR-05XP,0,50 or 100,0.0,22050,clipped + glitches,0.1171,,,MB only,train
