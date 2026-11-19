@@ -15,3 +15,17 @@ soc/*.log
 soc/board/rec/
 soc/board/log/
 detect/work/
+# ModelSim / Questa (msim/run_msim.py)
+msim_lib/
+transcript
+*.wlf
+modelsim.ini
+msim_run*.do
+# Quartus check (quartus/syn_check.tcl)
+quartus/db/
+quartus/incremental_db/
+quartus/output_files/
+quartus/*.qpf
+quartus/*.qsf
+quartus/*.qws
+quartus/*.hex

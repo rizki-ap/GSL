@@ -73,7 +73,8 @@ module gcc_loader #(
     wire            t_one  = (tstep_r == 24'd0) || (pi_[35:24] != 12'd0);
     wire [7:0]      t_idx  = pi_[23:16];
 
-    assign ring_raddr = base_r + n[RAW-1:0];
+    wire [RAW-1:0]  n_ext  = n;              // zero-extend (n is LOG2N+1 bits; RAW may be wider)
+    assign ring_raddr = base_r + n_ext;
 
     // delay line for (valid, in-window, n, taper) to match ring latency
     reg [RL-1:0]        v_sr, w_sr, one_sr;

@@ -9,7 +9,11 @@ The FPGA follows the current Python detector: **Stage 1** `python/gs_det_events.
 | `corr/` | Correlation engine: loader with taper, `fft2048`, `xspec` (XCORR / PHAT), `peak_search` |
 | `core/` | `gsl_core` (everything above) and `evt_sched` |
 | `soc/` | `gsl_mm`: CSR, mailbox, processor jobs, replay DMA; `board/` for the DE10-Standard |
-| `docs/` | `fpga_blocks.md` (block specification), `timing_budget.md`, `SIMULATION.md` (how to run the checks) |
+| `docs/` | `fpga_blocks.md` (block specification), `timing_budget.md`, `SIMULATION.md` (Verilator / make), `MODELSIM_QUARTUS.md` (ModelSim / Questa and Quartus 24.1 on Windows) |
+| `msim/` | `run_msim.py`: runs every testbench in ModelSim / Questa without make; wave setups |
+| `quartus/` | `syn_check.tcl`: Quartus synthesis / fit / timing check of the detector alone |
+
+Quick start on Windows with ModelSim / Questa (Python 3 with numpy and scipy): `cd msim` then `py run_msim.py all` — see `docs/MODELSIM_QUARTUS.md`.
 
 Quick start (Ubuntu / WSL, Verilator 5, Python 3 with numpy and scipy):
 
@@ -17,4 +21,4 @@ Quick start (Ubuntu / WSL, Verilator 5, Python 3 with numpy and scipy):
 cd detect && make gen && cd ../corr && make && cd ../core && make && cd ../soc && make
 ```
 
-Every block is bit-exact against its Python model in simulation; nothing has been through Quartus yet. See `docs/fpga_blocks.md` §6 and §8 for results and open items.
+Every block is bit-exact against its Python model in simulation (Verilator, and Icarus as a 4-state check); the Quartus check is `quartus/syn_check.tcl`. See `docs/fpga_blocks.md` §6 and §8 for results and open items.

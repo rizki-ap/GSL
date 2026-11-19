@@ -1,3 +1,4 @@
+`timescale 1ns/1ps
 // ============================================================
 // gsl_top — DE10-Standard top level (Milestone C3)
 //

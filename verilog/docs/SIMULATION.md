@@ -1,6 +1,6 @@
 # Running the Verilog simulations
 
-How to install the tools and run the self-checking testbenches in `verilog/`. Every block is checked bit-exact against a Python model, and the TDOAs against the Python detector (`python/gs_det_tdoa.py`).
+How to install the tools and run the self-checking testbenches in `verilog/` with Verilator and make. **On Windows with ModelSim / Questa and Quartus 24.1, use `MODELSIM_QUARTUS.md` instead** (same checks, `msim/run_msim.py`, no make). Every block is checked bit-exact against a Python model, and the TDOAs against the Python detector (`python/gs_det_tdoa.py`).
 
 | Folder | What it checks | Time |
 |---|---|---|

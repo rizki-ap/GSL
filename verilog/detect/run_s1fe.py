@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """run_s1fe.py -- bit-exact check of the RTL (s1fe_top) against s1fe_model.py.
 
-    python run_s1fe.py rec.wav [--t0 0.0] [--dur 0] [--sim verilator|icarus] [--frame-div 800]
+    python run_s1fe.py rec.wav [--t0 0.0] [--dur 0] [--sim verilator|icarus|modelsim] [--frame-div 800]
+                       [--vsim-bin <folder>] [--gui]
 
 Plays the recording (or a section of it) through the model and through the RTL
 (tb_s1fe.v) and compares every event and tail record.
@@ -21,7 +22,10 @@ def main():
     ap.add_argument("wav")
     ap.add_argument("--t0", type=float, default=0.0)
     ap.add_argument("--dur", type=float, default=0.0, help="seconds (0 = to the end)")
-    ap.add_argument("--sim", default="verilator", choices=["verilator", "icarus"])
+    ap.add_argument("--sim", default="verilator", choices=["verilator", "icarus", "modelsim"],
+                    help="modelsim = ModelSim-Altera / ModelSim-Intel / Questa (vlog, vsim)")
+    ap.add_argument("--vsim-bin", default=os.environ.get("GSL_VSIM_BIN"), help="folder with vsim / vlog")
+    ap.add_argument("--gui", action="store_true", help="ModelSim: open the GUI with waves")
     ap.add_argument("--frame-div", type=int, default=0, help="clocks per frame (default: 100 MHz / fs)")
     ap.add_argument("--work", default=os.path.join(HERE, "work"))
     a = ap.parse_args()
@@ -56,7 +60,16 @@ def main():
     # RTL
     src = [os.path.join(HERE, f) for f in RTL] + [os.path.join(HERE, "tb_s1fe.v")]
     nf = len(x)
-    if a.sim == "icarus":
+    if a.sim == "modelsim":
+        sys.path.insert(0, os.path.join(HERE, "..", "msim"))
+        from simtool import Sim
+        sim = Sim("modelsim", a.vsim_bin, a.gui)
+        d = sim.compile(rdir, "tb_s1fe", src, incdirs=[bdir],
+                        params={"NF": nf, "NFMAX": nf, "FRAME_DIV": a.frame_div})
+        wave = os.path.join(HERE, "..", "msim", "wave_detect.do")
+        sim.write_do(d, os.path.join(rdir, "msim_run.do"), src, incdirs=[bdir], plusargs=[f"+nf={nf}"], wave=wave)
+        sim.run(d, plusargs=[f"+nf={nf}"], wave=wave if a.gui else None)
+    elif a.sim == "icarus":
         subprocess.run(["iverilog", "-g2012", "-o", "tb", "-I", bdir, f"-Ptb_s1fe.NF={nf}", f"-Ptb_s1fe.NFMAX={nf}",
                         f"-Ptb_s1fe.FRAME_DIV={a.frame_div}"] + src, cwd=rdir, check=True)
         subprocess.run(["vvp", "-n", "tb"], cwd=rdir, check=True, stdout=subprocess.DEVNULL)

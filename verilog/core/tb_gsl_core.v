@@ -47,6 +47,7 @@ module tb_gsl_core;
 
     // ---------------- processor jobs ----------------
     integer    hj_fr [0:MAXH-1], hj_v [0:MAXH-1][0:6];
+    integer    hf, h0, h1, h2, h3, h4, h5, h6;
     integer    nhj, hk;
     reg        hj_req = 1'b0, hj_type = 1'b0;
     reg [1:0]  hj_band = 2'd0;
@@ -195,9 +196,12 @@ module tb_gsl_core;
             cf = $fopen(hj_file, "r");
             if (cf != 0) begin
                 while (!$feof(cf) && nhj < MAXH) begin
-                    r = $fscanf(cf, "%d %d %d %d %d %d %d %d\n", hj_fr[nhj], hj_v[nhj][0], hj_v[nhj][1],
-                                hj_v[nhj][2], hj_v[nhj][3], hj_v[nhj][4], hj_v[nhj][5], hj_v[nhj][6]);
-                    if (r == 8) nhj = nhj + 1;
+                    r = $fscanf(cf, "%d %d %d %d %d %d %d %d\n", hf, h0, h1, h2, h3, h4, h5, h6);
+                    if (r == 8) begin      // scalars first: some simulators cannot $fscanf into 2-D arrays
+                        hj_fr[nhj] = hf; hj_v[nhj][0] = h0; hj_v[nhj][1] = h1; hj_v[nhj][2] = h2;
+                        hj_v[nhj][3] = h3; hj_v[nhj][4] = h4; hj_v[nhj][5] = h5; hj_v[nhj][6] = h6;
+                        nhj = nhj + 1;
+                    end
                 end
                 $fclose(cf);
             end
