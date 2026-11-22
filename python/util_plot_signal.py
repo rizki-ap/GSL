@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-plot_wav_channels.py
-=======================
+util_plot_signal.py
+===================
 Plots every channel of a multichannel .wav file -- one row per channel,
 full-duration view alongside an auto-zoomed view around the loudest event
 (a plain full-duration plot of a mostly-silent gunshot-length recording is
@@ -13,19 +13,19 @@ Handles any channel count (1..N) and any common WAV dtype:
     convention using the dtype's full-scale range.
   - Float32/float64: plotted in RAW units, NOT renormalized -- this project
     also produces float32 WAVs holding actual physical units (e.g. Pa from
-    generate_clean_signal.py), and silently rescaling those would destroy
+    gs_gen_clean_signal.py), and silently rescaling those would destroy
     that information. Use --normalize to force peak-normalization anyway.
 
 Usage
 -----
-  python plot_wav_channels.py signal.wav
-  python plot_wav_channels.py signal.wav -o out.png
-  python plot_wav_channels.py signal.wav --start 0.24 --end 0.30   # explicit zoom window
-  python plot_wav_channels.py signal.wav --zoom-window 0.010       # +-10ms auto-zoom (default 20ms)
-  python plot_wav_channels.py signal.wav -split                    # one axes per channel (stacked rows)
-  python plot_wav_channels.py signal.wav --normalize                # force peak-normalize floats too
-  python plot_wav_channels.py signal.wav --no-zoom                  # full-duration view only
-  python plot_wav_channels.py signal.wav --no-show                  # save only, don't open a window
+  python util_plot_signal.py signal.wav
+  python util_plot_signal.py signal.wav -o out.png
+  python util_plot_signal.py signal.wav --start 0.24 --end 0.30   # explicit zoom window
+  python util_plot_signal.py signal.wav --zoom-window 0.010       # +-10ms auto-zoom (default 20ms)
+  python util_plot_signal.py signal.wav -split                    # one axes per channel (stacked rows)
+  python util_plot_signal.py signal.wav --normalize                # force peak-normalize floats too
+  python util_plot_signal.py signal.wav --no-zoom                  # full-duration view only
+  python util_plot_signal.py signal.wav --no-show                  # save only, don't open a window
 
 By default all channels are overlaid on one shared axes (full duration in
 <name>_channels.png, auto-zoom in <name>_channels_zoom.png); use -split for

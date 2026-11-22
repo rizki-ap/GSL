@@ -6,7 +6,7 @@
 //  ts_clear) carries index k: src_ts is valid together with src_valid,
 //  and ts64 increments right after it.
 //
-//  Spec: verilog/fpga_blocks.md section 2.3  (PPS latch: Milestone D)
+//  Spec: verilog/docs/fpga_blocks.md section 2.3  (PPS latch: Milestone D)
 // ============================================================
 module timebase (
     input  wire        clk,

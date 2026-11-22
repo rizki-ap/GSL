@@ -1,7 +1,7 @@
 # ============================================================
 # create_project.tcl — Quartus project for the DE10-Standard (Milestone C3)
 #
-#   cd verilog/board
+#   cd verilog/soc/board
 #   quartus_sh -t create_project.tcl
 #
 # Creates gsl_board.qpf / .qsf (device, top level, files, pins) and copies

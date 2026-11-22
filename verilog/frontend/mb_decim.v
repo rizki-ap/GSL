@@ -4,7 +4,7 @@
 //  mb_decim.v
 //  /5 decimator for the muzzle-blast path: 100 kHz -> 20 kHz.
 //
-//  Spec: verilog/fpga_blocks.md section 2.6
+//  Spec: verilog/docs/fpga_blocks.md section 2.6
 //
 //  63-tap linear-phase low-pass (decim63.hex, Q1.17, DC gain 1):
 //  passband 0-4 kHz ripple 0.02 dB, stopband >= 16 kHz below -71 dB.

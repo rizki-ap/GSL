@@ -1,6 +1,6 @@
 # fft2048 — 2048-point FFT/IFFT engine with block-floating-point
 
-Implements block 11 of `verilog/fpga_blocks.md` (section 3.3), plus the buffer memory it runs in.
+Implements block 11 of `verilog/docs/fpga_blocks.md` (section 3.3), plus the buffer memory it runs in.
 
 - **Status:** simulated in Icarus Verilog 12; RTL is bit-exact against the Python model on all test vectors. Not yet through Quartus (timing closure at 100 MHz unverified).
 - **Version:** 2026-10-08
@@ -20,21 +20,19 @@ Implements block 11 of `verilog/fpga_blocks.md` (section 3.3), plus the buffer m
 | `tw2048_re.hex`, `tw2048_im.hex` | Twiddle ROM init files (pre-generated) |
 | `fft2048_model.py` | Bit-true Python model + RTL checker |
 | `tb_fft2048.v` | Self-checking testbench (DC, 1 tone, 2 tones, arbitrary complex, IFFT round trip) |
-| `Makefile` | Icarus flow |
-| `do_fft2048.do` | ModelSim / Questa script |
+| `Makefile` (in `corr/`) | Icarus flow: `make fft` |
 
 ---
 
 ## Quick start
 
 ```bash
-cd verilog/fft2048
-make          # twiddles -> simulate -> bit-true check
-make wave     # same, with tb_fft2048.vcd for GTKWave
-make model    # Python model vs numpy (needs numpy)
+cd verilog/corr
+make fft      # twiddles -> simulate (Icarus) -> bit-true check
+python3 fft2048_model.py selftest   # Python model vs numpy (needs numpy)
 ```
 
-ModelSim / Questa: `python3 gen_twiddle2048.py` then `vsim -c -do do_fft2048.do`.
+ModelSim / Questa: `python verilog/msim/run_msim.py fft` (see `verilog/docs/MODELSIM_QUARTUS.md`).
 
 ---
 

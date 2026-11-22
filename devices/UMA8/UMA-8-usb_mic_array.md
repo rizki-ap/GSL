@@ -115,7 +115,7 @@ Exact values: 36.806 mm = 42.5·cos 30°, 21.25 mm = 42.5·sin 30°.
   - Defaults: −12 dBFS, 0.5 s before and after, clip centred on the actual peak.
   - Output: all clips in one `uma8_events_<time>.wav` with a `.csv` index, or one file per event (`-split`).
   - Options: monitored channels `-mon`, stop after `-n` events or `-max_wait` seconds.
-- **Own recordings (9 Nov 2026):** test clips in `python/work/` (`uma8_events_20261109_193533.wav`, 2 events; `uma8_events_20261109_194846.wav`, 1 event). Also `python/uma8_events_20261112_104318.wav` with plots. These are 8 channels at 48 kHz, int32, not gunshots, with no ground truth.
+- **Own recordings (9–12 Nov 2026):** short test clips (8 channels at 48 kHz, int32, not gunshots, no ground truth) were recorded into `python/work/`, which is local only (ignored by Git). No UMA-8 test recording is kept in the repo.
 
 ## 5. Suitability for gunshot location
 

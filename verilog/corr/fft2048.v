@@ -3,7 +3,7 @@
 //  2048-point in-place radix-2 DIT FFT / IFFT engine with
 //  block-floating-point (BFP) scaling.
 //
-//  Spec: verilog/fpga_blocks.md, section 3.3
+//  Spec: verilog/docs/fpga_blocks.md, section 3.3
 //
 //  Data      : complex s18 (Q1.17), word = {re[17:0], im[17:0]}
 //  Twiddles  : s18 (Q1.17), N/2-entry ROM, W = cos - j*sin

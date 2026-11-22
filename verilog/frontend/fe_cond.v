@@ -9,7 +9,7 @@
 //      z = DC blocker( y ),  corner fs / (2*pi*2^13) = 1.94 Hz
 //  Output x = z (or y when cfg_dcblk_en = 0), s18; |x| < 2^15 for s16 input.
 //
-//  Spec: verilog/fpga_blocks.md section 2.4
+//  Spec: verilog/docs/fpga_blocks.md section 2.4
 //
 //  Fractional delay: cfg_dtrim in 1/128-sample units, -128 .. +128.
 //    dtrim = 0 -> c = unit impulse at tap 4: exact 4-sample delay

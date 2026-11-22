@@ -56,7 +56,6 @@ https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
 /publication     -- paper drafts (generator, detector) and figures
 /reference       -- supporting publications
 /verilog         -- FPGA/RTL prototyping (TDOA estimation, in progress)
-/matlab          -- early GCC-PHAT experiments
 ```
 
 ## Microphone-array presets (`mic_config`, Nov 2026)
@@ -122,6 +121,9 @@ Run order: `gs_det_signal_prepare.py` → `gs_det_tdoa.py` → `gs_det_shooter_l
 | `ana_ground_reflection.py` | Measures the ground-reflected shockwave in the Cipatat recordings (residual after removing the clean twin's direct wave, template match): delay, reflected/direct ratio, and the array height from the ring/top delay ratio, independent of the trajectory. |
 | `util_gen_cipatat_clean.py` | Clean twins of the Cipatat development recordings (01–06, 06a, 15, 16, 17) in `sound/Cipatat_clean/`: the reference scene rebuilt with Stage 1 (PILAR-V, exponential drag, per-shot temperature), bullet side chosen from the SW TDOAs, SW and MB levels and durations fitted to each event, events placed at the recording's per-channel arrivals. No noise, reverberation or ground reflection. `--align array` keeps the model TDOAs, `--no-fit` the model levels. See `sound/Cipatat_clean/metadata.md`. |
 | `util_ballistic_library.py` | Computes the bullet libraries' `v0` and decay length `lam` from ammunition data (`ammo_data.csv`: muzzle velocity, G1/G7 ballistic coefficient, mass, d, L, source and confidence per calibre). Flat-fire point-mass solution with the standard G1/G7 drag tables (embedded), ICAO atmosphere (15 °C, 101.325 kPa); `lam` fitted to the time of flight while the bullet is above Mach 1.1 (max 2000 m). `--ini` prints the `det_config.ini` lines. Nov 2026. |
+| `util_cut_wav.py` | Trims a multichannel `.wav` from PRE s before the first peak to POST s after the last (defaults 1 s / 1 s; threshold relative to the loudest sample or absolute). Used to make the `*_cut.wav` files. |
+| `util_record_uma8.py` | Records all UMA-8 channels for `-t` seconds (16 or 24 bit). See `devices/UMA8/UMA-8-usb_mic_array.md`. |
+| `util_trigger_record_uma8.py` | Listens to the UMA-8 continuously and saves a clip around every peak above a threshold (one file with a `.csv` index, or one file per event). See `devices/UMA8/UMA-8-usb_mic_array.md`. |
 
 ## Key Physics & Algorithms Implemented
 

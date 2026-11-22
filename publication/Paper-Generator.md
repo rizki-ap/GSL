@@ -236,7 +236,7 @@ $$
 r_{\perp,i} = \lVert \mathbf{q}_i - a_i \hat{\mathbf{u}} \rVert.
 $$
 
-![Fig. 2: shockwave and muzzle-blast geometry](fig_geometry.svg)
+![Fig. 2: shockwave and muzzle-blast geometry](gsl_geometry.svg)
 
 **Fig. 2.** Geometry in the plane of the trajectory and sensor $i$ (drawn for $M = 2$). The shock ray from the emission point $\mathbf{x}_{\mathrm{sw},i}$ is perpendicular to the Mach front; the muzzle-blast path is the vector $\mathbf{q}_i$. The bullet is shown at the instant the shock reaches the sensor.
 

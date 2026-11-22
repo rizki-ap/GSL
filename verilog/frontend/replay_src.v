@@ -6,7 +6,7 @@
 //  by the host (testbench now, HPS / Nios later), or passes the live
 //  ADC through. Also generates the frame cadence.
 //
-//  Spec: verilog/fpga_blocks.md section 2.2
+//  Spec: verilog/docs/fpga_blocks.md section 2.2
 //
 //  Frame format (64 bit): {ch0[63:48], ch1[47:32], ch2[31:16], ch3[15:0]}, s16
 //

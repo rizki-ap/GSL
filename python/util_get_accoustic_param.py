@@ -230,7 +230,7 @@ def estimate_noise_floor(x, fs, onset_idx, pre_pad_s=0.002):
     noise_rms = float(np.sqrt(np.mean(quiet ** 2))) if len(quiet) else float("nan")
     f, Pxx = psd_welch(quiet, fs, nperseg=min(2048, max(64, len(quiet))))
     slope_db_per_decade = psd_slope_fit(f, Pxx, f_lo=max(20, f[1]), f_hi=fs / 2 * 0.9)
-    slope_exponent = slope_db_per_decade / 10.0   # <-- unit conversion for gunshot_physics.py
+    slope_exponent = slope_db_per_decade / 10.0   # <-- unit conversion for gs_gen_physic.py
     return noise_rms, slope_exponent, quiet, f, Pxx
 
 
