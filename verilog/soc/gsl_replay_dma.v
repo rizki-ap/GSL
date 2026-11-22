@@ -1,4 +1,3 @@
-`timescale 1ns/1ps
 // ============================================================
 // gsl_replay_dma — streams a recording from SDRAM into replay_src (C1)
 //

@@ -134,7 +134,7 @@ module gcc_engine #(
 
     gcc_loader #(.RAW(13), .TAPER_INIT(TAPER_INIT)) u_loader (
         .clk(clk), .rst_n(rst_n),
-        .ld_start(ld_start), .ld_base(j_start), .ld_len(j_len), .ld_tstep(j_tstep),
+        .ld_start(ld_start), .ld_base(j_start), .ld_len({1'b0, j_len}), .ld_tstep(j_tstep),
         .ld_busy(ld_busy), .ld_done(ld_done),
         .ring_raddr(ld_raddr), .ring_rdata(j_type ? mb_ring_rdata : sw_ring_rdata),
         .z_we(ld_z_we), .z_waddr(ld_z_waddr), .z0_wdata(ld_z0_wdata), .z1_wdata(ld_z1_wdata)

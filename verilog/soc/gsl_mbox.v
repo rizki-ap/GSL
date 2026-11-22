@@ -1,4 +1,3 @@
-`timescale 1ns/1ps
 // ============================================================
 // gsl_mbox — result mailbox for the processor (v2, s1fe events)
 //

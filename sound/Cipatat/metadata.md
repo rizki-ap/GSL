@@ -77,7 +77,7 @@ All files in this folder share the same format:
 
 ## SW/MB range check – development set (Nov 2026)
 
-Rerun of the analysis under the development rule above, with `python/ana_sw_mb_range.py -max_caliber_mm 12.7`. That script uses the same SW/MB classifier as the gs_det pipeline (`python/gs_det_events.py`, Stage 1 `method = classify`). Full table: `sw_mb_range_results.md` (also `.csv` and `sw_mb_range_overview.png`).
+Rerun of the analysis under the development rule above, with `python/ana_sw_mb_range.py -max_caliber_mm 12.7`. That script uses the same SW/MB classifier as the gs_det pipeline (`python/gs_det_events.py`, Stage 1 `method = classify`). Full table: `sw_mb_range_results.md` (also `.csv`). The script can redraw the overview plot (`sw_mb_range_overview.png`, not kept in the repo).
 
 **Method**
 
@@ -196,7 +196,7 @@ The array geometry is not fitted; only the array heading (1.1°) is, as one valu
 
 ## Background noise – shot-03 (Nov 2026)
 
-Measured on 13.7 s of noise-only signal: the whole file except 6.9–8.8 s (SW, MB and their echoes). Levels are in dBFS, because the recorder's full-scale pressure is unknown. Figure: `shot-03_noise_characteristics.png` in this folder.
+Measured on 13.7 s of noise-only signal: the whole file except 6.9–8.8 s (SW, MB and their echoes). Levels are in dBFS, because the recorder's full-scale pressure is unknown.
 
 **Much louder than the rest of the set.** The shockwave peak is normal (−25.5 dBFS), but the noise is not:
 

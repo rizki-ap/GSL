@@ -1,4 +1,4 @@
-# verilog/s1fe -- Stage-1 feature front end
+# verilog/detect -- Stage-1 feature front end
 #   make gen                      constants, coefficient ROMs, s1fe_cfg_<fs>.vh (100k, 48k, 51k2)
 #   make compare                  FPGA model vs python/gs_det_events.py on the Cipatat development cuts
 #   make check WAV=<file.wav>     RTL vs bit-true model (Verilator), whole recording

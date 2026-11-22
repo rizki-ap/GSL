@@ -1,4 +1,3 @@
-`timescale 1ns/1ps
 // ============================================================
 // gsl_mm — gsl_core with its processor interface (v2, s1fe + xcorr)
 //

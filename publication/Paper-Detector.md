@@ -1,7 +1,7 @@
 # Two-Event Acoustic Gunshot Detection and Shooter Localization with a Single Tetrahedral Array: Algorithms and Real-Time FPGA Architecture
 
 > **Draft status.** Companion to Paper 1 (`Paper-Generator.md`), which covers signal generation. This paper covers the detection side of the repository at commit `7b8a632`: the Python reference detector (`python/gs_det_*.py`) and the FPGA implementation (`verilog/`).
-> **Simulation results** in Section 7 are transcribed from the repository's verification logs (`verilog/gcc_engine/readme.md`, `verilog/stream/readme.md`, `verilog/timing_budget.md`, `python/drag_model.md`). Regenerate them from a tagged commit before submission.
+> **Simulation results** in Section 7 are transcribed from the repository's verification logs (`verilog/corr/readme.md`, `verilog/core/readme.md`, `verilog/docs/timing_budget.md`, `python/drag_model.md`; at commit `7b8a632` these were `verilog/gcc_engine/`, `verilog/stream/` and `verilog/timing_budget.md`). Regenerate them from a tagged commit before submission.
 > **No real-recording result has been measured.** Those values are written as `[ ]`. Items marked **TODO** need action. See the checklist at the end (delete before submission).
 
 ---
@@ -745,7 +745,7 @@ The real-time FPGA architecture runs the time-critical part continuously at 4 ×
 
 The largest remaining error is not in the signal processing. Bullet deceleration makes the constant-speed range equation overestimate range by tens of percent beyond a few hundred metres, even with perfect measurements, so the next step is a drag-aware solver with the detector's own ballistic table. The processor software, the hardware front end, and validation on real recordings (`[ ]`) complete the system and will be reported separately.
 
-**Code availability.** All code, configuration and verification scripts are available at https://github.com/rizki-ap/GSL (commit `7b8a632`). The simulations are reproduced with `make` in `verilog/gcc_engine` (Milestone A) and `verilog/stream` (Milestone B).
+**Code availability.** All code, configuration and verification scripts are available at https://github.com/rizki-ap/GSL (commit `7b8a632`). The simulations are reproduced with `make` in `verilog/corr` (correlation engine, Milestone A) and `verilog/core` (continuous chain, Milestone B); see `verilog/docs/SIMULATION.md`. At commit `7b8a632` these folders were `verilog/gcc_engine` and `verilog/stream`.
 
 ---
 
