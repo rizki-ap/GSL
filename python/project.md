@@ -43,7 +43,7 @@ https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
 - Local copies in `/sound` (Nov 2026), each folder with its own `metadata.md`:
   - `Cipatat/` — PILAR-V test-range recordings (4 ch, 51.2 kHz, SW + MB, 88–1470 m); the main real dataset
   - `Cipatat_clean/` — clean synthetic twins of the Cipatat development shots (`util_gen_cipatat_clean.py`)
-  - `Cipatat_synth/` — shots 01 and 02 moved to new shooter / miss distances, with the recording's own noise (`util_gen_cipatat_synth.py`)
+  - `Cipatat_synth/` — shots 01, 02 and 06 moved to new shooter / miss distances, with the recording's own noise (`util_gen_cipatat_synth.py`)
   - `NIJ/` — AR-15 and .308 at 500 kHz, 12 mics on a 3 m semicircle around the gun (muzzle blast + near-field N-wave)
   - `Kabealo/` — 40 mono UMA-8 recordings at 9–27 m, 229 labelled shots, muzzle blast only (R. Kabealo et al., Zenodo record 7004819; folder named `Zenodo/` until 16 Nov 2026)
   - `Cadre/` — sample of the Cadre forensics dataset (M16)
@@ -258,6 +258,13 @@ project's own tools — not guesses:
    - **Effect:** Cipatat (9 cuts), C3GD, Cadre and the other Cipatat_synth files are
      unchanged at Stage 1. The two failures are fixed, and model blasts at 30–60 m are now
      found.
+   **Two more (shot-06 review, 27 Nov 2026):**
+   - **`mb_max_angle_deg = 75`:** with an array, a SW and a blast are paired only if the blast
+     arrives at most 75° from the SW direction. The angle is acos(1/M), 25–70°; measured
+     28–64°. A blast echo from behind arrives 160°+ away and had been taken as the blast.
+   - **`mb_tail_min_local_prom_db = 10`:** with one SW, a candidate left inside the SW echo tail
+     must still stand at least 10 dB above the 20–60 ms before it (coda bodies: 5–9 dB).
+   - **Effect:** Stage 1 is again unchanged on every recording.
 10. **shot-17 range was +20–25 %** (88 m reference; +11 to +17 % since the
    wider MB band and the bearing fusion of Nov 2026, #17) although all 5 shots are
    found. The fitted miss distance is 15–35 m instead of 4 m: the SW
@@ -461,4 +468,5 @@ python util_signal_similarity.py real.wav sim_clean.wav --synth-json sim.json --
 python util_gen_cipatat_clean.py                # clean Cipatat twins -> ../sound/Cipatat_clean
 python util_gen_cipatat_synth.py                # shot-01 at new D / b, real noise -> ../sound/Cipatat_synth
 python util_gen_cipatat_synth.py --shot 02 --scenes 306:20 100:5 300:10 300:40 440:20 60:10
+python util_gen_cipatat_synth.py --shot 06 --scenes 764:30 1000:30 600:20 300:10 300:40 100:5 60:10
 ```

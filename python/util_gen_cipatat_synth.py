@@ -11,9 +11,12 @@ Two ways of making the events (--methods, default both):
          cleaned of the recording's noise (40 Hz high-pass + spectral subtraction, 20 ms
          frames: residual noise 8-28 dB below the bed):
            SW track  from the SW to the end of the shot's echo coda (found from the band
-                     levels; 0.6 s for shot-01, 1.6 s for shot-02), with its ground
-                     reflection; the MB core is removed and the coda around it crossfaded in
-           MB track  the MB core, 10 ms before to 100 ms after its onset, with the coda
+                     levels; 0.5 s for shot-01, 1.5 s for shot-02, beyond the file end for
+                     shot-06), with its ground reflection; the MB core is removed and the coda
+                     around it crossfaded in. The N-wave and the first 10 ms scale with the SW;
+                     the later coda (terrain echoes of the shock along the whole trajectory)
+                     keeps its recorded level (--coda-scaling sw: scales with the SW too)
+           MB track  the MB core, 10 ms before to 200 ms after its onset (with its first echoes), with the coda
                      under it removed by a second spectral subtraction and then moved to the new scene:
            SW  amplitude x (model peak, new scene / original scene), per channel
                N-wave (first T_N + 0.2 ms) stretched by the model's T_N ratio; the
@@ -74,8 +77,9 @@ FS = C.FS
 DEFAULT_SCENES = [("ctrl", 306, 20), ("near", 100, 5), ("mid", 300, 10), ("mid", 300, 40),
                   ("far", 600, 20), ("close", 60, 10)]
 SW_PRE = 0.001                          # SW track starts this long before the SW onset (s)
-MB_PRE, MB_POST = 0.010, 0.100          # MB track (blast + its own early reverberation) (s)
-CODA_MIN_S, CODA_MAX_S = 0.15, 2.0      # SW echo coda length after the SW, limits (s)
+MB_PRE, MB_POST = 0.010, 0.200          # MB track: blast + its own early echoes (shot-06: +140 ms) (s)
+CODA_MIN_S = 0.15                       # SW echo coda length after the SW, at least (s)
+CODA_SPLIT_S = (0.010, 0.020)           # SW track: scaled like the SW before, like the coda after (s)
 CODA_TOL_DB = 2.0                       # coda ends when both bands stay within this of the floor
 CIPATAT_ARRAY_HEIGHT_M = 1.25           # sound/Cipatat/metadata.md: 1.2-1.3 m
 MAX_ABS_BOOST_DB = 6.0
@@ -126,7 +130,8 @@ def coda_end(x, t_sw, t_mb, blk_s=0.05, hold_s=0.3):
     """End (s) of the shot's echo coda: the first time after the MB from which the 150-1000 Hz
     and 1-4 kHz levels (50 ms blocks, channel mean) stay, averaged over hold_s, within
     CODA_TOL_DB of their pre-shot median. Some recordings ring for over a second (shot-02:
-    SW echoes from the terrain for ~1.6 s), others are quiet after ~0.2 s."""
+    SW echoes from the terrain for ~1.5 s; shot-06: longer than the file), others are quiet
+    after ~0.5 s. If the coda does not end inside the file, the end of the file is returned."""
     blk, nh = int(blk_s * FS), int(round(hold_s / blk_s))
     exc = []
     for lo, hi in ((150.0, 1000.0), (1000.0, 4000.0)):
@@ -139,8 +144,10 @@ def coda_end(x, t_sw, t_mb, blk_s=0.05, hold_s=0.3):
     k0 = int(np.ceil((max(t_mb + 0.05, t_sw + CODA_MIN_S)) / blk_s))
     for k in range(k0, len(e) - nh):
         if e[k:k + nh].mean() <= CODA_TOL_DB:
-            return float(min(t[k], t_sw + CODA_MAX_S))
-    return float(min(len(x) / FS - 0.3, t_sw + CODA_MAX_S))
+            return float(t[k])
+    # the coda outlasts the file (shot-06: still +11 dB at 3 s after the SW): the whole rest of
+    # the file is shot, and only the part before the SW is noise
+    return float(len(x) / FS - 0.05)
 
 
 def noise_intervals(n, t_sw, t_end):
@@ -224,6 +231,9 @@ def main():
     ap.add_argument("--out", dest="out_dir", default=os.path.join(HERE, "..", "sound", "Cipatat_synth"))
     ap.add_argument("--config", default=os.path.join(HERE, "gen_config.ini"))
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--coda-scaling", choices=["none", "sw"], default="none",
+                    help="real method: the SW echo coda after 10-20 ms keeps its recorded level (none, "
+                         "default) or scales with the SW at the array (sw)")
     ap.add_argument("--no-plot", action="store_true")
     a = ap.parse_args()
 
@@ -289,7 +299,7 @@ def main():
     k3 = int(0.003 * FS)
     for c in range(nch):
         i0 = int(round((on_sw[c] - SW_PRE) * FS))
-        i1 = int(round((t_coda + 0.05) * FS))
+        i1 = min(len(xh), int(round((max(t_coda, on_mb[c] + MB_POST + 0.09) + 0.05) * FS)))
         reg = spectral_subtract(xh[i0:i1, c], npsd[c])
         j0 = int(round((on_mb[c] - MB_PRE) * FS)) - i0          # MB core in the region
         j1 = j0 + L_core
@@ -330,7 +340,9 @@ def main():
             continue
         off = t_sw_file - float(np.mean(m_sw["t"]))          # file time of the shot
         t_mb_new = off + float(np.mean(m_mb["t"]))
-        n = max(n0, int((t_mb_new + 0.8) * FS), int((t_sw_file + len(real_sw[0]) / FS + 0.3) * FS))
+        coda_open = t_coda >= n0 / FS - 0.06          # the coda runs to the end of the source file
+        n = max(n0, int((t_mb_new + 0.8) * FS),
+                0 if coda_open else int((t_sw_file + len(real_sw[0]) / FS + 0.3) * FS))
         rng = np.random.default_rng(a.seed + 1000 * k)
         bed, pieces = noise_bed(x, ivs, n, rng)
 
@@ -355,7 +367,14 @@ def main():
                     tail[:kx] *= np.linspace(0, 1, kx)
                     t_head = t_sw_c[c] - SW_PRE * r_T[c]
                     place_frac(ev[:, c], g_sw[c] * head, t_head)
-                    place_frac(ev[:, c], g_sw[c] * tail, t_head + (len(head) - kx) / FS)
+                    # the direct N-wave, its ground reflection and the first ~10 ms scale with the SW
+                    # at the array; the later coda (terrain echoes of the shock along the whole
+                    # trajectory) does not depend on the array's miss distance: --coda-scaling none
+                    tt = (ih + np.arange(len(tail))) / FS - SW_PRE
+                    g_c = g_sw[c] if a.coda_scaling == "sw" else 1.0
+                    w = np.clip((tt - CODA_SPLIT_S[0]) / (CODA_SPLIT_S[1] - CODA_SPLIT_S[0]), 0.0, 1.0)
+                    gain = g_sw[c] * (1 - w) + g_c * w
+                    place_frac(ev[:, c], gain * tail, t_head + (len(head) - kx) / FS)
                     s = real_mb[c]
                     S = np.fft.rfft(s, 4 * len(s))
                     mb = np.fft.irfft(S * H, 4 * len(s))[:len(s)]
@@ -366,6 +385,8 @@ def main():
                               note="each cut segment is placed so that its measured onset lands here; the "
                                    "segment keeps the recorded inter-channel timing, plus the model's TDOA change")
                 scaling = dict(sw_amplitude=g_sw, sw_T_N_stretch=r_T,
+                               coda_scaling=(f"SW track after {1e3 * CODA_SPLIT_S[1]:.0f} ms: "
+                                             + ("recorded level" if a.coda_scaling == "none" else "x SW amplitude")),
                                mb_amplitude_spreading=sc0["D"] / D,
                                mb_absorption=f"ISO 9613-1 over {D - sc0['D']:+.0f} m, boost capped at +{MAX_ABS_BOOST_DB:g} dB",
                                channel_deviation_sw_us=1e6 * dev_sw, channel_deviation_mb_us=1e6 * dev_mb)
@@ -414,7 +435,7 @@ def main():
                                      mb_peak_pa=mb0["measured"]["peak_pa"]),
                 scaling=scaling,
                 noise=dict(source=f"shot-{a.shot}_audio_4ch_cut.wav, noise-only parts (before the SW and after "
-                                  "the shot's echo coda)", coda_end_s=t_coda,
+                                  "the shot's echo coda)", coda_end_s=t_coda, coda_runs_to_file_end=bool(t_coda >= n0 / FS - 0.06),
                            intervals_s=ivs, pieces_start_len_s=pieces, crossfade_s=0.05, seed=a.seed + 1000 * k),
                 peak_fs=peak)
             with open(os.path.join(a.out_dir, fn + ".json"), "w", encoding="utf-8") as fh:

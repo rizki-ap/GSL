@@ -1,0 +1,195 @@
+{
+  "generated_at_utc": "2026-11-27T12:01:42+00:00",
+  "generator": "util_gen_cipatat_synth.py",
+  "method": "real",
+  "source_recording": "shot-06_audio_4ch_cut.wav",
+  "wav_file": "shot-06_D100_b05_real.wav",
+  "format": {
+    "channels": 4,
+    "sample_rate_hz": 51200,
+    "subtype": "PCM_24",
+    "samples": 256000,
+    "value_scale": "full scale = 1520 Pa (estimate)"
+  },
+  "scene": {
+    "weapon": "STEYR",
+    "calibre": "12.7x99",
+    "azimuth_deg": 11,
+    "elevation_deg": 2,
+    "distance_m": 100.0,
+    "miss_distance_m": 5.0,
+    "air_temp_c": 35,
+    "speed_of_sound_mps": 351.8859440791726,
+    "bullet_side": "+",
+    "shooter_pos_m": [
+      98.10292026901865,
+      -19.069275969204792,
+      3.489949670250097
+    ],
+    "trajectory_direction": [
+      -0.9893367867828258,
+      0.14140278444269014,
+      -0.03489949670250097
+    ],
+    "source_scene": {
+      "distance_m": 764,
+      "miss_distance_m": 30
+    },
+    "frame": "x = north, y = west, z = up; azimuth clockwise from north"
+  },
+  "truth": {
+    "t_shot_s": 1.9144367627940415,
+    "t_sw_s": [
+      2.042835377870043,
+      2.0435698529483606,
+      2.0426002451090692,
+      2.043006242822527
+    ],
+    "t_mb_s": [
+      2.198046858990003,
+      2.1990031544026034,
+      2.1988104268317272,
+      2.1985966574439986
+    ],
+    "sw_to_mb_delay_s": 0.15561134472958305,
+    "tdoa_sw_us": [
+      734.4750783175868,
+      -235.13276097375524,
+      170.8649524840844
+    ],
+    "tdoa_mb_us": [
+      956.2954126005607,
+      763.5678417243774,
+      549.7984539957201
+    ],
+    "sw_peak_pa_model": [
+      653.7013640434624,
+      641.0325103416027,
+      675.9597675282901,
+      655.9799450638949
+    ],
+    "sw_T_N_s_model": [
+      0.00028530571753411727,
+      0.0002871650386170706,
+      0.0002821280758332882,
+      0.000284968964445527
+    ],
+    "sw_mach_emit": [
+      2.392564265525941,
+      2.392219693648211,
+      2.3920765490463918,
+      2.392300948415299
+    ],
+    "mb_peak_pa_model": [
+      9.128565662548654,
+      9.095557489803717,
+      9.101678161303496,
+      9.108476780558647
+    ],
+    "placement": {
+      "sw_onset_s": [
+        2.0428911367386156,
+        2.04359376509024,
+        2.042643158757161,
+        2.042883658163985
+      ],
+      "mb_onset_s": [
+        2.19856997365238,
+        2.198316344709531,
+        2.198257920154732,
+        2.1993128591516897
+      ],
+      "note": "each cut segment is placed so that its measured onset lands here; the segment keeps the recorded inter-channel timing, plus the model's TDOA change"
+    },
+    "note": "real: SW peak = recorded peak x model ratio; t_sw/t_mb and TDOAs are the scene's model values; the events also carry the recording's own small per-channel deviations (see placement and scaling)"
+  },
+  "source_measured": {
+    "sw_peak_pa": [
+      135.62320735143518,
+      73.91894535528651,
+      162.69362351994636,
+      123.91667643426086
+    ],
+    "sw_T_N_s": [
+      0.00045654296875,
+      0.00046142578125,
+      0.000458984375,
+      0.0004541015625
+    ],
+    "mb_peak_pa": [
+      0.728070452048278,
+      0.5144956368386255,
+      0.7242814234346644,
+      0.7329778873124886
+    ]
+  },
+  "scaling": {
+    "sw_amplitude": [
+      4.2889277782449895,
+      4.2195626757226075,
+      4.4106384912338985,
+      4.300789257942293
+    ],
+    "sw_T_N_stretch": [
+      0.6382254187545856,
+      0.6416840645358866,
+      0.6322718441642974,
+      0.6376229743870853
+    ],
+    "coda_scaling": "SW track after 20 ms: recorded level",
+    "mb_amplitude_spreading": 7.64,
+    "mb_absorption": "ISO 9613-1 over -664 m, boost capped at +6 dB",
+    "channel_deviation_sw_us": [
+      55.75886857256407,
+      23.91214187946744,
+      42.91364809172471,
+      -122.58465854220191
+    ],
+    "channel_deviation_mb_us": [
+      523.1146623771998,
+      -686.8096930725542,
+      -552.5066769953569,
+      716.2017076911553
+    ]
+  },
+  "noise": {
+    "source": "shot-06_audio_4ch_cut.wav, noise-only parts (before the SW and after the shot's echo coda)",
+    "coda_end_s": 4.95,
+    "coda_runs_to_file_end": true,
+    "intervals_s": [
+      [
+        0.05,
+        2.0130029296875
+      ]
+    ],
+    "pieces_start_len_s": [
+      [
+        0.112,
+        1.017
+      ],
+      [
+        0.612,
+        1.015
+      ],
+      [
+        0.213,
+        0.642
+      ],
+      [
+        0.566,
+        0.844
+      ],
+      [
+        0.433,
+        1.107
+      ],
+      [
+        0.151,
+        1.194
+      ]
+    ],
+    "crossfade_s": 0.05,
+    "seed": 5001
+  },
+  "peak_fs": 0.4155552170412746
+}

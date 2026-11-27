@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-11-27T10:59:47+00:00",
+  "generated_at_utc": "2026-11-27T12:01:28+00:00",
   "generator": "util_gen_cipatat_synth.py",
   "method": "real",
   "source_recording": "shot-02_audio_4ch_cut.wav",
@@ -136,6 +136,7 @@
       1.0,
       1.0
     ],
+    "coda_scaling": "SW track after 20 ms: recorded level",
     "mb_amplitude_spreading": 1.0,
     "mb_absorption": "ISO 9613-1 over +0 m, boost capped at +6 dB",
     "channel_deviation_sw_us": [
@@ -154,6 +155,7 @@
   "noise": {
     "source": "shot-02_audio_4ch_cut.wav, noise-only parts (before the SW and after the shot's echo coda)",
     "coda_end_s": 3.2,
+    "coda_runs_to_file_end": false,
     "intervals_s": [
       [
         0.05,
@@ -197,5 +199,5 @@
     "crossfade_s": 0.05,
     "seed": 1
   },
-  "peak_fs": 0.09994369496860737
+  "peak_fs": 0.09994369576564828
 }

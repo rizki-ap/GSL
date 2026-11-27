@@ -424,6 +424,13 @@ SHOT_DEFAULTS = dict(
                                # closer than ~90 m rise as fast as a SW (Cipatat shot-17: 3 of 5)
     sw_like_mb_max_hf_excess_db=6.0,  # SW-band minus MB-band SNR at most this (blasts -13..+5 dB,
                                # SW echoes +15..+23 dB, SWs median +17 dB on the PILAR-V array)
+    mb_max_angle_deg=75.0,     # array: an MB is paired with a SW only if it arrives at most this far
+                               # from the SW's direction. Straight bullet: the angle is acos(1/M) at
+                               # emission, 25-70 deg for Mach 1.1-3 (Cipatat: 41-57 deg). Echoes of
+                               # the blast from behind arrive 160+ deg away (Nov 2026); 0 = off
+    mb_tail_min_local_prom_db=10.0,  # one SW: an MB candidate inside its echo tail (and not a new
+                               # event by mb_tail_local_prom_db) must stand at least this far above
+                               # the 20-60 ms before it; coda bodies and noise bumps: 5-9 dB
     mb_tail_local_prom_db=15.0,  # an MB candidate inside a SW echo tail that stands at least this
                                # far (dB, MB band) above the 20-60 ms before it is a new event, not
                                # part of the tail (if it also passes mb_tail_max_angle_deg). Blasts:
@@ -628,16 +635,32 @@ def detect_shots(x, fs, params=None, mic_pos=None, c=343.0, verbose=False):
                 if m["local_prom"] >= lp_min and ok_dir:
                     m["in_sw_tail"] = False             # a new event standing out of the coda
                     m["distinct_in_tail"] = True
+        a_max = p.get("mb_max_angle_deg", 0.0)
+
+        lp_tail = p.get("mb_tail_min_local_prom_db", 0.0)
+
+        def dir_ok(s, m):
+            # one SW: an MB candidate left inside its echo tail must still stand out of the coda
+            if (len(sws) == 1 and m.get("in_sw_tail") and lp_tail > 0
+                    and m.get("local_prom", float("inf")) < lp_tail):
+                return False
+            if not use_dir or a_max <= 0:
+                return True
+            ang = _angle_deg(s.get("dir"), m.get("dir"), False)
+            return ang is None or ang <= a_max
+
         best = None
         for s0 in sws:
             for m0 in cands:
+                if not dir_ok(s0, m0):
+                    continue
                 d = m0["t_on"] - s0["t_on"]
                 if not p["min_dt_s"] <= d <= p["max_dt_s"]:
                     continue
                 tol = max(p["pair_tol_ms"] * 1e-3, p["pair_tol_frac"] * d)
                 matched = []
                 for s in sws:
-                    near = [m for m in cands if abs((m["t_on"] - s["t_on"]) - d) <= tol]
+                    near = [m for m in cands if abs((m["t_on"] - s["t_on"]) - d) <= tol and dir_ok(s, m)]
                     if near:
                         matched.append(min(near, key=lambda m: abs((m["t_on"] - s["t_on"]) - d)))
                 # Several SWs: most SWs paired, then the EARLIEST delay (an echo of the MB train forms a second, equally regular train,
@@ -666,7 +689,8 @@ def detect_shots(x, fs, params=None, mic_pos=None, c=343.0, verbose=False):
             tol = max(p["pair_tol_ms"] * 1e-3, p["pair_tol_frac"] * d)
             hits = []
             for s in sws:
-                near = [m for m in cands if id(m) not in used and abs((m["t_on"] - s["t_on"]) - d) <= tol]
+                near = [m for m in cands if id(m) not in used and abs((m["t_on"] - s["t_on"]) - d) <= tol
+                        and dir_ok(s, m)]
                 mb = min(near, key=lambda m: abs((m["t_on"] - s["t_on"]) - d)) if near else None
                 if mb is not None:
                     used.add(id(mb))

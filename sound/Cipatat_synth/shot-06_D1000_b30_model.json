@@ -1,0 +1,180 @@
+{
+  "generated_at_utc": "2026-11-27T12:01:39+00:00",
+  "generator": "util_gen_cipatat_synth.py",
+  "method": "model",
+  "source_recording": "shot-06_audio_4ch_cut.wav",
+  "wav_file": "shot-06_D1000_b30_model.wav",
+  "format": {
+    "channels": 4,
+    "sample_rate_hz": 51200,
+    "subtype": "PCM_24",
+    "samples": 256000,
+    "value_scale": "full scale = 1520 Pa (estimate)"
+  },
+  "scene": {
+    "weapon": "STEYR",
+    "calibre": "12.7x99",
+    "azimuth_deg": 11,
+    "elevation_deg": 2,
+    "distance_m": 1000.0,
+    "miss_distance_m": 30.0,
+    "air_temp_c": 35,
+    "speed_of_sound_mps": 351.8859440791726,
+    "bullet_side": "+",
+    "shooter_pos_m": [
+      981.0292026901866,
+      -190.69275969204793,
+      34.89949670250097
+    ],
+    "trajectory_direction": [
+      -0.9863084229658075,
+      0.16117605255314568,
+      -0.03489949670250097
+    ],
+    "source_scene": {
+      "distance_m": 764,
+      "miss_distance_m": 30
+    },
+    "frame": "x = north, y = west, z = up; azimuth clockwise from north"
+  },
+  "truth": {
+    "t_shot_s": 0.48934442538095646,
+    "t_sw_s": [
+      2.042691723011732,
+      2.043589801098527,
+      2.042737967909213,
+      2.042992226730527
+    ],
+    "t_mb_s": [
+      3.330601418208155,
+      3.331557426443431,
+      3.331364523666606,
+      3.3311504938550556
+    ],
+    "sw_to_mb_delay_s": 1.288165535855812,
+    "tdoa_sw_us": [
+      898.0780867950955,
+      46.24489748117355,
+      300.5037187953086
+    ],
+    "tdoa_mb_us": [
+      956.0082352759736,
+      763.10545845093,
+      549.0756469006542
+    ],
+    "sw_peak_pa_model": [
+      144.78506683509517,
+      144.32361809494918,
+      145.58950335528644,
+      144.8944175738826
+    ],
+    "sw_T_N_s_model": [
+      0.00046069216592776216,
+      0.00046119343096112214,
+      0.00045986552291076206,
+      0.0004605871988857946
+    ],
+    "sw_mach_emit": [
+      1.4969860669283443,
+      1.4968143227119504,
+      1.4966125585297987,
+      1.4968115212954498
+    ],
+    "mb_peak_pa_model": [
+      0.5833746413560322,
+      0.5830922302425964,
+      0.5831776871791078,
+      0.5832195143493895
+    ],
+    "placement": null,
+    "note": "model values, pure model TDOAs"
+  },
+  "source_measured": {
+    "sw_peak_pa": [
+      135.62320735143518,
+      73.91894535528651,
+      162.69362351994636,
+      123.91667643426086
+    ],
+    "sw_T_N_s": [
+      0.00045654296875,
+      0.00046142578125,
+      0.000458984375,
+      0.0004541015625
+    ],
+    "mb_peak_pa": [
+      0.728070452048278,
+      0.5144956368386255,
+      0.7242814234346644,
+      0.7329778873124886
+    ]
+  },
+  "scaling": {
+    "sw_amp_scale": 1.2752663054682258,
+    "sw_dur_scale": 1.0445682451253482,
+    "mb_amp_scale": 0.09403609140577561,
+    "mb_dur_scale": 4.947455887909404,
+    "mb_amp_scale_with_ground": 0.050290493036357,
+    "mb_ground_peak_gain_at_source": 1.86985821232242,
+    "mb_reflection_delay_s": [
+      0.0002568669779314803,
+      0.00025678058582867536,
+      0.0002567980132957004,
+      0.00030637015752166263
+    ],
+    "mb_reflection_coeff": 0.9,
+    "ground_reflection": "SW and MB: flat ground, array 1.25 m above it, shooter 1.5 m above its own ground, coefficients from gen_config.ini; the MB scale is divided by the reflection's peak gain at the source geometry"
+  },
+  "noise": {
+    "source": "shot-06_audio_4ch_cut.wav, noise-only parts (before the SW and after the shot's echo coda)",
+    "coda_end_s": 4.95,
+    "coda_runs_to_file_end": true,
+    "intervals_s": [
+      [
+        0.05,
+        2.0130029296875
+      ]
+    ],
+    "pieces_start_len_s": [
+      [
+        0.341,
+        0.413
+      ],
+      [
+        0.352,
+        0.461
+      ],
+      [
+        0.276,
+        0.479
+      ],
+      [
+        1.484,
+        0.506
+      ],
+      [
+        0.717,
+        0.603
+      ],
+      [
+        1.214,
+        0.688
+      ],
+      [
+        0.423,
+        0.561
+      ],
+      [
+        0.152,
+        1.027
+      ],
+      [
+        0.464,
+        0.704
+      ]
+    ],
+    "crossfade_s": 0.05,
+    "seed": 1001
+  },
+  "peak_fs": 0.0788515196246165
+}
