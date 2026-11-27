@@ -43,6 +43,7 @@ https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
 - Local copies in `/sound` (Nov 2026), each folder with its own `metadata.md`:
   - `Cipatat/` — PILAR-V test-range recordings (4 ch, 51.2 kHz, SW + MB, 88–1470 m); the main real dataset
   - `Cipatat_clean/` — clean synthetic twins of the Cipatat development shots (`util_gen_cipatat_clean.py`)
+  - `Cipatat_synth/` — shots 01 and 02 moved to new shooter / miss distances, with the recording's own noise (`util_gen_cipatat_synth.py`)
   - `NIJ/` — AR-15 and .308 at 500 kHz, 12 mics on a 3 m semicircle around the gun (muzzle blast + near-field N-wave)
   - `Kabealo/` — 40 mono UMA-8 recordings at 9–27 m, 229 labelled shots, muzzle blast only (R. Kabealo et al., Zenodo record 7004819; folder named `Zenodo/` until 16 Nov 2026)
   - `Cadre/` — sample of the Cadre forensics dataset (M16)
@@ -87,8 +88,8 @@ independently of the underlying physics.
 
 | File | Role |
 |---|---|
-| `gs_gen_physic.py` | Shared physics/config library. Whitham N-wave, Friedlander blast, ISO 9613-1 atmospheric absorption, flat-ground image positions, analog gain-chain math, noise/reverb helpers, config schema. Imported by all other `gs_gen_*` files. |
-| `gs_gen_clean_signal.py` | Stage 1. Pure physics, no noise: geometry → bullet property → trajectory → N-wave + Friedlander waveforms, plus the **ground reflection** (`[ground]`, image-source method, Nov 2026: the reflected shock is the direct-shock solution at each mic's mirror image, so it has its own delay, TDOAs, miss distance, amplitude and duration; constant reflection coefficient per event; calibrated on Cipatat). Outputs `*_clean.wav` (float32, **actual Pa units**, not normalized) + `*_clean.json` (full per-mic ground truth: arrival times, T_N, dP, etc). |
+| `gs_gen_physic.py` | Shared physics/config library. Whitham N-wave, Friedlander blast (with a far-field shape since 27 Nov 2026: rise time growing with range and a partial N-wave, `[muzzle_blast] rise_time_per_m_s`, `nwave_half_range_m`, calibrated on Cipatat), ISO 9613-1 atmospheric absorption, flat-ground image positions, analog gain-chain math, noise/reverb helpers, config schema. Imported by all other `gs_gen_*` files. |
+| `gs_gen_clean_signal.py` | Stage 1. Pure physics, no noise: geometry → bullet property → trajectory → N-wave + Friedlander waveforms, plus the **ground reflection** (`[ground]`, image-source method, Nov 2026: the reflected shock is the direct-shock solution at each mic's mirror image, so it has its own delay, TDOAs, miss distance, amplitude and duration; constant reflection coefficient per event; calibrated on Cipatat; a shooter lower than `shooter_height_m` above the array's ground plane, as on sloping terrain, gets its blast reflection from the ground local to each end, since 27 Nov 2026). Outputs `*_clean.wav` (float32, **actual Pa units**, not normalized) + `*_clean.json` (full per-mic ground truth: arrival times, T_N, dP, etc). |
 | `gs_gen_add_noise.py` | Stage 2. Adds the ENVIRONMENT only. `model = layers` (Nov 2026) combines any of: `colored` (piecewise power law, part common to all mics), `wind` (gusty, incoherent), `tones` (machinery, from set directions), `chirps` (insects), `diffuse` (noise from all directions, correct inter-mic coherence), `real` (noise cut from real recordings), `impulses` (interfering clicks/blasts/N-waves, times in the JSON), `echoes` (discrete outdoor echoes, each with its own direction) and `room` (diffuse tail with set direct-to-reverberant ratio); levels absolute or set by a target SNR (`-snr`). The older `simple` and `realistic` models remain. No mic/ADC effects. Outputs `*_noisy.wav` (still float32 Pa units) + `*_noisy.json`. |
 | `gs_gen_apply_adc.py` | Stage 3. Mic bandpass → sensitivity calibration → ADC bit-depth quantization. Two calibration modes: `peak_match` (empirical, rescale to a measured real-recording peak) or `gain_chain` (absolute, computed from mic sensitivity/preamp gain/ADC Vref — can genuinely clip, which is the point). Supports per-channel mic/preamp variation and shared-ADC effects (gain/offset mismatch, and critically, **multiplexed-ADC timing skew**). Outputs the final 4-channel 16-bit PCM `.wav` + `.json`. |
 | `gen_config.ini` | All generation parameters: geometry, bullet (caliber/Mach), trajectory (range/miss distance), atmosphere, noise model, ADC/analog-chain hardware. The bullet library (`BULLET_LIBRARY` in `gs_gen_physic.py`) covers the six small-arms calibres of the Cipatat development set (5.56×45, 7.62×51, 7.62×39, 7.62×54R, 8.6×70, 12.7×99) plus 9 mm. |
@@ -120,6 +121,7 @@ Run order: `gs_det_signal_prepare.py` → `gs_det_tdoa.py` → `gs_det_shooter_l
 | `util_signal_similarity.py` | Measured vs synthesized gunshots, per Paper-Generator Section 4.3: Pearson r, SNR_synth, peak and duration errors (T_N / T_mb measured from the signals), event-PSD LSD, blast f_pk and N-wave f_null, pooled coherence (only with ≥ 8 segments), multichannel TDOA MAE/RMSE/Bias (vs generator labels with `--synth-json`), shock-to-blast delay error. Pools several recordings. See `util_signal_similarity.md`. |
 | `ana_ground_reflection.py` | Measures the ground-reflected shockwave in the Cipatat recordings (residual after removing the clean twin's direct wave, template match): delay, reflected/direct ratio, and the array height from the ring/top delay ratio, independent of the trajectory. |
 | `util_gen_cipatat_clean.py` | Clean twins of the Cipatat development recordings (01–06, 06a, 15, 16, 17) in `sound/Cipatat_clean/`: the reference scene rebuilt with Stage 1 (PILAR-V, exponential drag, per-shot temperature), bullet side chosen from the SW TDOAs, SW and MB levels and durations fitted to each event, events placed at the recording's per-channel arrivals. No noise, reverberation or ground reflection. `--align array` keeps the model TDOAs, `--no-fit` the model levels. See `sound/Cipatat_clean/metadata.md`. |
+| `util_gen_cipatat_synth.py` | One Cipatat development shot (default shot-01) moved to a new shooter distance D and miss distance b, in `sound/Cipatat_synth/`, with a 4-ch noise bed spliced from the same recording's noise-only parts. Two methods: `real` (the recording's own SW with its full echo coda and the MB core cut out, spectrally cleaned, then rescaled, T_N-stretched and re-timed with generator ratios) and `model` (Stage 1 with the scales fitted by `util_gen_cipatat_clean.py`). JSON ground truth per file. `--scenes D:b ...`, `--methods`, `--shot`. See `sound/Cipatat_synth/metadata.md`. |
 | `util_ballistic_library.py` | Computes the bullet libraries' `v0` and decay length `lam` from ammunition data (`ammo_data.csv`: muzzle velocity, G1/G7 ballistic coefficient, mass, d, L, source and confidence per calibre). Flat-fire point-mass solution with the standard G1/G7 drag tables (embedded), ICAO atmosphere (15 °C, 101.325 kPa); `lam` fitted to the time of flight while the bullet is above Mach 1.1 (max 2000 m). `--ini` prints the `det_config.ini` lines. Nov 2026. |
 | `util_cut_wav.py` | Trims a multichannel `.wav` from PRE s before the first peak to POST s after the last (defaults 1 s / 1 s; threshold relative to the loudest sample or absolute). Used to make the `*_cut.wav` files. |
 | `util_record_uma8.py` | Records all UMA-8 channels for `-t` seconds (16 or 24 bit). See `devices/UMA8/UMA-8-usb_mic_array.md`. |
@@ -137,6 +139,11 @@ Run order: `gs_det_signal_prepare.py` → `gs_det_tdoa.py` → `gs_det_shooter_l
   reflection coefficient per event; calibrated on Cipatat (array 1.2–1.3 m
   above ground, reflected/direct shockwave ≈ 0.27).
 - **Friedlander muzzle blast** with Hopkinson-Cranz cube-root scaling.
+- **Far-field blast shape (27 Nov 2026):**
+  - **Rise time:** 1.4 µs per metre of range (10–90 %, on top of air absorption).
+  - **N-wave fraction:** r / (r + 400 m), which deepens the negative phase.
+  - **Fit:** both are calibrated on the Cipatat blasts. Measured rise is 0.13 ms at 88 m and 0.35 ms at 300 m; measured negative/positive peak ratio is −0.33 and −0.61.
+  - **Why:** without them the instant Friedlander front passed the detector's SW test closer than about 160 m, so the blast was lost.
 - **Bullet libraries** (generator `BULLET_LIBRARY`, detector
   `[bullet_reference_library]`, kept as separate copies): `v0` and `lam` computed
   from ammunition data by `util_ballistic_library.py` (Nov 2026; before: rough
@@ -234,6 +241,23 @@ project's own tools — not guesses:
    the array shows the SW and the blast at most `mb_tail_max_angle_deg`
    (75°) apart; generator shots at 45–100 m located within 0.2° and 1–3 %
    in range, 45 m flagged `friendly`.
+   **Two additions (27 Nov 2026):**
+   - **`mb_tail_local_prom_db = 15`:** a candidate inside the tail is treated as a new event if
+     it stands at least 15 dB above the 20–60 ms before it in its MB band and passes the angle
+     check. On Cipatat and its synthetic files, blasts measure 16–36 dB and SW echo bodies or
+     noise inside a coda 6–9 dB.
+     - **Why:** a strong SW's terrain echo can last over 1 s (Cipatat shot-02). A weak noise
+       bump after the tail used to beat a 17 Pa blast inside it (Cipatat_synth shot-02,
+       100 m / 5 m: 1262 m, −82°).
+   - **`sw_like_mb = true`:** a SW-like event that is not part of the SW train, comes at least
+     `min_dt_s` after the first SW and has a blast spectrum (`hf_excess` ≤
+     `sw_like_mb_max_hf_excess_db` = 6 dB) is also an MB candidate. Blasts sit at
+     −13..+5 dB; SW echoes at +15..+23 dB.
+     - **Why:** blasts closer than about 90 m rise as fast as a SW (Cipatat shot-17: 3 of 5).
+       Generator blasts at 30–60 m were lost as SW-only.
+   - **Effect:** Cipatat (9 cuts), C3GD, Cadre and the other Cipatat_synth files are
+     unchanged at Stage 1. The two failures are fixed, and model blasts at 30–60 m are now
+     found.
 10. **shot-17 range was +20–25 %** (88 m reference; +11 to +17 % since the
    wider MB band and the bearing fusion of Nov 2026, #17) although all 5 shots are
    found. The fitted miss distance is 15–35 m instead of 4 m: the SW
@@ -435,4 +459,6 @@ python util_get_accoustic_param.py --check-channels rec_ch0.wav rec_ch1.wav ... 
 python util_plot_signal.py shot.wav
 python util_signal_similarity.py real.wav sim_clean.wav --synth-json sim.json --meas-scale 1520 --plot out/
 python util_gen_cipatat_clean.py                # clean Cipatat twins -> ../sound/Cipatat_clean
+python util_gen_cipatat_synth.py                # shot-01 at new D / b, real noise -> ../sound/Cipatat_synth
+python util_gen_cipatat_synth.py --shot 02 --scenes 306:20 100:5 300:10 300:40 440:20 60:10
 ```

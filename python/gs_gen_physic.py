@@ -12,7 +12,10 @@ What is modelled
   Ballistic shockwave   Mach-cone emission point and arrival time (closed form), N-wave
                         amplitude and duration from Whitham's weak-shock scaling.
   Muzzle blast          Friedlander pulse; amplitude and duration from Hopkinson-Cranz
-                        scaled distance with the Kinney-Graham free-air fits.
+                        scaled distance with the Kinney-Graham free-air fits. Far-field shape
+                        (Nov 2026, calibrated on Cipatat): a finite rise time that grows with
+                        range, and a part of the pulse evolved towards an N-wave (deeper
+                        negative phase), see friedlander_waveform().
   Propagation           speed of sound from temperature, first-order uniform wind,
                         ISO 9613-1 absorption applied as a causal frequency-domain filter.
   Ground reflection     optional ([ground] enabled): flat ground below the array, image-source
@@ -167,7 +170,8 @@ DEFAULTS = {
                     "pressure_kpa": "101.325"},
     "propagation": {"wind_mps": "0,0,0"},
     "shockwave":   {"mach_threshold": "1.1", "amp_scale": "1.0", "dur_scale": "1.0"},
-    "muzzle_blast": {"w_g_tnt": "2.0", "amp_scale": "1.0", "dur_scale": "1.0"},
+    "muzzle_blast": {"w_g_tnt": "2.0", "amp_scale": "1.0", "dur_scale": "1.0",
+                     "rise_time_s": "0.0", "rise_time_per_m_s": "1.4e-6", "nwave_half_range_m": "400.0"},
     "timing":      {"pre_roll": "0.010", "post_roll": "0.150"},
     "ground":      {"enabled": "false", "array_height_m": "2.0",
                     "reflection_coeff_sw": "0.7", "reflection_coeff_mb": "0.9"},
@@ -243,6 +247,8 @@ def _validate_config(cfg):
     need(sw["amp_scale"] > 0 and sw["dur_scale"] > 0, "shockwave amp_scale and dur_scale must be > 0")
     need(mb["w_g_tnt"] > 0 and mb["amp_scale"] > 0 and mb["dur_scale"] > 0,
          "muzzle_blast w_g_tnt, amp_scale and dur_scale must be > 0")
+    need(mb["rise_time_s"] >= 0 and mb["rise_time_per_m_s"] >= 0 and mb["nwave_half_range_m"] >= 0,
+         "muzzle_blast rise_time_s, rise_time_per_m_s and nwave_half_range_m must be >= 0")
     gr = cfg["ground"]
     need(gr["array_height_m"] > 0, "ground.array_height_m must be > 0")
     need(-1.0 <= gr["reflection_coeff_sw"] <= 1.0 and -1.0 <= gr["reflection_coeff_mb"] <= 1.0,
@@ -380,7 +386,10 @@ def load_config(path, mic_config=None, components=None):
                           dur_scale=cp.getfloat("shockwave", "dur_scale")),
         "muzzle_blast": dict(w_g_tnt=cp.getfloat("muzzle_blast", "w_g_tnt"),
                              amp_scale=cp.getfloat("muzzle_blast", "amp_scale"),
-                             dur_scale=cp.getfloat("muzzle_blast", "dur_scale")),
+                             dur_scale=cp.getfloat("muzzle_blast", "dur_scale"),
+                             rise_time_s=cp.getfloat("muzzle_blast", "rise_time_s"),
+                             rise_time_per_m_s=cp.getfloat("muzzle_blast", "rise_time_per_m_s"),
+                             nwave_half_range_m=cp.getfloat("muzzle_blast", "nwave_half_range_m")),
         "timing": dict(pre_roll=cp.getfloat("timing", "pre_roll"), post_roll=cp.getfloat("timing", "post_roll")),
         "ground": dict(enabled=cp.getboolean("ground", "enabled"),
                        array_height_m=cp.getfloat("ground", "array_height_m"),
@@ -683,13 +692,52 @@ def blast_params(r, w_kg, amp_scale=1.0, dur_scale=1.0, p_atm=P_ATM):
     return float(ps * p_atm * amp_scale), float(td * w_kg ** (1.0 / 3.0) * dur_scale)
 
 
-def friedlander_waveform(t, t_arrive, dP, t_pos):
-    """Friedlander pulse dP (1 - tau/t_pos) exp(-tau/t_pos) for tau = t - t_arrive >= 0."""
+def blast_shape(r, mb_cfg):
+    """(rise time in s, N-wave fraction) of the muzzle blast at range r (m) from [muzzle_blast]:
+    rise = rise_time_s + rise_time_per_m_s * r (10-90 %, added on top of air absorption);
+    N-wave fraction w = r / (r + nwave_half_range_m), 0 when nwave_half_range_m = 0."""
+    rise = mb_cfg.get("rise_time_s", 0.0) + mb_cfg.get("rise_time_per_m_s", 0.0) * r
+    h = mb_cfg.get("nwave_half_range_m", 0.0)
+    return float(rise), (float(r / (r + h)) if h > 0 else 0.0)
+
+
+def friedlander_waveform(t, t_arrive, dP, t_pos, t_rise=0.0, nwave_frac=0.0):
+    """Muzzle-blast pulse for tau = t - t_arrive >= 0 (t uniformly sampled).
+
+    Base: Friedlander pulse dP (1 - tau/t_pos) exp(-tau/t_pos) -- an instant front, a long
+    shallow negative phase (minimum -0.135 dP).
+    nwave_frac w (0..1): far from the source a weak blast evolves towards an N-wave (equal
+    positive and negative phases). The pulse is (1 - w) Friedlander + w N, where N falls
+    linearly from +dP to -dP over 2 t_pos. Both parts have their zero crossing at t_pos and
+    zero net impulse, so the duration and the impulse balance are kept; the negative phase
+    deepens (about -0.5 dP for w = 0.4).
+    t_rise (s): 10-90 % rise time of the front, made by a causal raised-cosine smoothing of
+    length 2.07 t_rise (unit area: impulse kept; the arrival time is the start of the rise).
+    The same smoothing rounds the N part's rear shock. Real blasts are not instant: at 88 m
+    the Cipatat blasts rise in about 0.13 ms, at 300 m in about 0.35-0.7 ms.
+    Returns the pulse; its actual peak is blast_peak_factor(...) x dP."""
     p = np.zeros(len(t))
     mask = t >= t_arrive
-    tau = t[mask] - t_arrive
-    p[mask] = dP * (1.0 - tau / t_pos) * np.exp(-tau / t_pos)
+    x = (t[mask] - t_arrive) / t_pos
+    f = (1.0 - x) * np.exp(-x)
+    if nwave_frac > 0:
+        f = (1.0 - nwave_frac) * f + nwave_frac * np.where(x < 2.0, 1.0 - x, 0.0)
+    p[mask] = dP * f
+    if t_rise > 0 and len(t) > 1:
+        dt = float(t[1] - t[0])
+        n = max(1, int(round(2.07 * t_rise / dt)))
+        if n > 1:
+            k = 0.5 - 0.5 * np.cos(2 * np.pi * (np.arange(n) + 0.5) / n)
+            p = np.convolve(p, k / k.sum())[:len(t)]
     return p
+
+
+def blast_peak_factor(t_pos, t_rise=0.0, nwave_frac=0.0, fs=2.0e6):
+    """Peak of friedlander_waveform() relative to dP (1.0 for an instant front)."""
+    if t_rise <= 0:
+        return 1.0
+    t = np.arange(int((2.5 * t_pos + 4 * t_rise) * fs) + 2) / fs
+    return float(friedlander_waveform(t, 0.0, 1.0, t_pos, t_rise, nwave_frac).max())
 
 
 # ===========================================================================

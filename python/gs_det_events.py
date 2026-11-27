@@ -419,6 +419,16 @@ SHOT_DEFAULTS = dict(
     tail_hf_allowance_db=3.0,  # bursts: HF limit raised by this inside another round's SW tail
     min_shot_interval_s=0.090, # MB-only shots: of two blasts closer than this, the weaker is an
                                # echo (project limit 600 rpm = 100 ms, minus 10 % cadence spread)
+    sw_like_mb=True,           # a SW-like event outside the SW train, later than the first SW and
+                               # with a blast spectrum (see next) is also an MB candidate: blasts
+                               # closer than ~90 m rise as fast as a SW (Cipatat shot-17: 3 of 5)
+    sw_like_mb_max_hf_excess_db=6.0,  # SW-band minus MB-band SNR at most this (blasts -13..+5 dB,
+                               # SW echoes +15..+23 dB, SWs median +17 dB on the PILAR-V array)
+    mb_tail_local_prom_db=15.0,  # an MB candidate inside a SW echo tail that stands at least this
+                               # far (dB, MB band) above the 20-60 ms before it is a new event, not
+                               # part of the tail (if it also passes mb_tail_max_angle_deg). Blasts:
+                               # 16-36 dB; SW echo bodies and noise in a coda: 6-9 dB. A strong SW's
+                               # terrain echo can last > 1 s (Cipatat shot-02); 0 = off
 )
 
 
@@ -537,8 +547,16 @@ def detect_shots(x, fs, params=None, mic_pos=None, c=343.0, verbose=False):
     def in_sw_tail(e):
         return any(0.005 <= e["t"] - sw["t"] <= 0.060 for sw in sws)
 
+    t_sw0 = min((e["t"] for e in sws), default=None)
+
     def is_cand(e):
         if e["cls"] == "MB?":
+            return True
+        if (e["cls"] == "SW" and p.get("sw_like_mb", False) and t_sw0 is not None
+                and all(e is not s for s in sws) and e["t"] - t_sw0 >= p["min_dt_s"]
+                and e["hf_excess"] <= p.get("sw_like_mb_max_hf_excess_db", 6.0)
+                and e["snr_lf"] >= p["mb_min_lf_snr_db"] and e["prominence"] >= p["mb_min_prominence_db"]):
+            e["sw_like"] = True
             return True
         return (e["cls"] == "-" and len(sws) >= 2 and in_sw_tail(e)
                 and e["snr_lf"] >= p["mb_min_lf_snr_db"] and e["prominence"] >= p["mb_min_prominence_db"]
@@ -593,8 +611,23 @@ def detect_shots(x, fs, params=None, mic_pos=None, c=343.0, verbose=False):
             while k + w30 < len(env_bb) and cs[k + w30] - cs[k] < w30:
                 k += int(0.002 * fs)
             tails.append((sw["idx_hf"], k))
+        lp_min = p.get("mb_tail_local_prom_db", 0.0)
         for m in cands:
             m["in_sw_tail"] = any(a0 <= m["idx_lf"] < a1 for a0, a1 in tails)
+            if m["in_sw_tail"] and lp_min > 0:
+                env = F.lf5s[m["band_k"]]
+                k = m["idx_lf"]
+                bg = np.median(env[max(0, k - int(0.06 * fs)):max(1, k - int(0.02 * fs))]) + 1e-30
+                m["local_prom"] = float(20 * np.log10(env[k] / bg))
+                ok_dir = True
+                if use_dir:
+                    prev = [s for s in sws if s["t"] < m["t"]]
+                    s_ref = max(prev, key=lambda s: s["t"]) if prev else sws[0]
+                    ang = _angle_deg(s_ref.get("dir"), m.get("dir"), False)
+                    ok_dir = ang is not None and ang <= p.get("mb_tail_max_angle_deg", 180.0)
+                if m["local_prom"] >= lp_min and ok_dir:
+                    m["in_sw_tail"] = False             # a new event standing out of the coda
+                    m["distinct_in_tail"] = True
         best = None
         for s0 in sws:
             for m0 in cands:

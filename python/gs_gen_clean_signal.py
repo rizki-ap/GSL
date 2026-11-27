@@ -30,7 +30,9 @@ Next stages: gs_gen_add_noise.py, then gs_gen_apply_adc.py (any number of channe
 the mic_config recorded in this stage's .json).
 
 Model summary (see gs_gen_physic.py): Mach-cone shock arrival in closed form, Whitham N-wave,
-Friedlander blast with Hopkinson-Cranz/Kinney-Graham scaling, speed of sound from temperature,
+Friedlander blast with Hopkinson-Cranz/Kinney-Graham scaling and a far-field shape (rise time
+growing with range, partial N-wave; [muzzle_blast] rise_time_per_m_s, nwave_half_range_m),
+speed of sound from temperature,
 optional first-order wind, causal ISO 9613-1 absorption per event, no shock below
 shockwave.mach_threshold and at sensors the Mach cone does not reach.
 
@@ -40,8 +42,10 @@ ground (image-source method), scaled by reflection_coeff_sw / reflection_coeff_m
 reflected N-wave has its own arrival time, miss distance, amplitude and duration; it reaches
 the higher sensors later. Its ground truth is in per_mic[i].shockwave_reflected and
 per_mic[i].muzzle_blast_reflected. It follows -components (a reflected shockwave only with the
-shockwave). A reflection is omitted where the emission point (shock) or the shooter (blast) is
-not above the ground plane.
+shockwave). A reflected shock is omitted where its emission point is not above the ground
+plane. A shooter lower than trajectory.shooter_height_m above the plane, or below it (sloping
+terrain, scene elevation < 0), still gets a reflected blast, from the ground local to each end:
+shooter shooter_height_m above its own ground (muzzle_blast_reflected.local_ground = true).
 """
 
 import argparse
@@ -122,6 +126,7 @@ def generate_clean(cfg):
     geo_r = [None] * n_mics
     swr_reason = ["ground_disabled"] * n_mics
     mbr_reason = ["ground_disabled"] * n_mics
+    mbr_local = [False] * n_mics
     if ground_on:
         z_g = -gnd["array_height_m"]
         if np.min(mic_pos[:, 2]) <= z_g:
@@ -145,11 +150,21 @@ def generate_clean(cfg):
                     t_swr[i] = g["t_arrive"]
             else:
                 swr_reason[i] = "below_mach_threshold"
-            if shooter[2] > z_g:
+            h_s = float(cfg["trajectory"].get("shooter_height_m", 1.5))
+            if shooter[2] - z_g >= h_s - 1e-6:
                 t_mbr[i], r_mbr[i], _ = gp.muzzle_arrival(img[i], shooter, c, wind)
                 mbr_reason[i] = None
             else:
-                mbr_reason[i] = "shooter_below_ground"
+                # Sloping terrain: the shooter is lower than trajectory.shooter_height_m above the
+                # array's ground plane, or below it (scene elevation < 0), so the ground under the
+                # shooter is not that plane. The blast is reflected by the ground near each end:
+                # shooter shooter_height_m above its own ground, sensor z - z_g above the array's.
+                # Flat-ground image path: r_r^2 = r_d^2 + 4 h_sensor h_shooter.
+                t_d, r_d, c_eff = gp.muzzle_arrival(mic_pos[i], shooter, c, wind)
+                r_mbr[i] = float(np.sqrt(r_d ** 2 + 4.0 * (mic_pos[i][2] - z_g) * h_s))
+                t_mbr[i] = t_d + (r_mbr[i] - r_d) / c_eff
+                mbr_reason[i] = None
+                mbr_local[i] = True
 
     # ---- master time axis: spans the events being generated --------------------------------
     if comps == "shockwave" and np.all(np.isnan(t_sw)):
@@ -181,6 +196,8 @@ def generate_clean(cfg):
     dP_sw = np.full(n_mics, np.nan)
     t_pos = np.zeros(n_mics)
     dP_mb = np.zeros(n_mics)
+    rise_mb = np.zeros(n_mics)
+    nfrac_mb = np.zeros(n_mics)
     att_sw = np.zeros(n_mics)
     att_mb = np.zeros(n_mics)
     T_Nr = np.full(n_mics, np.nan)
@@ -203,14 +220,15 @@ def generate_clean(cfg):
             dP_sw[i], T_N[i] = dP, T
 
         dP, tp = gp.blast_params(r_mb[i], w_kg, mbc["amp_scale"], mbc["dur_scale"], p_atm)
+        rise_mb[i], nfrac_mb[i] = gp.blast_shape(r_mb[i], mbc)
         mb = np.zeros(len(t_master))
         if gen_mb:
-            mb = gp.friedlander_waveform(t_master, t_mb[i], dP, tp)
+            mb = gp.friedlander_waveform(t_master, t_mb[i], dP, tp, rise_mb[i], nfrac_mb[i])
             if atmosphere is not None:
                 mb = gp.spectral_absorption(mb, FS, r_mb[i], atmosphere)
         if atmosphere is not None:
             att_mb[i] = float(gp.atmospheric_attenuation_db(1.0 / tp, r_mb[i], **atmosphere))
-        dP_mb[i], t_pos[i] = dP, tp
+        dP_mb[i], t_pos[i] = dP * gp.blast_peak_factor(tp, rise_mb[i], nfrac_mb[i]), tp
 
         refl = np.zeros(len(t_master))
         if ground_on and swr_reason[i] is None:
@@ -227,12 +245,13 @@ def generate_clean(cfg):
         if ground_on and mbr_reason[i] is None:
             dP, tp = gp.blast_params(r_mbr[i], w_kg, mbc["amp_scale"], mbc["dur_scale"], p_atm)
             dP *= gnd["reflection_coeff_mb"]
+            rr, nf = gp.blast_shape(r_mbr[i], mbc)
             if gen_mb:
-                w = gp.friedlander_waveform(t_master, t_mbr[i], dP, tp)
+                w = gp.friedlander_waveform(t_master, t_mbr[i], dP, tp, rr, nf)
                 if atmosphere is not None:
                     w = gp.spectral_absorption(w, FS, r_mbr[i], atmosphere)
                 refl += w
-            dP_mbr[i], t_posr[i] = dP, tp
+            dP_mbr[i], t_posr[i] = dP * gp.blast_peak_factor(tp, rr, nf), tp
         signals.append(sw + mb + refl)
 
     # ---- ground truth ---------------------------------------------------------------------------
@@ -259,6 +278,7 @@ def generate_clean(cfg):
             mic_index=i, shockwave=sw_rec,
             muzzle_blast=dict(generated=bool(gen_mb), t_arrive_s=float(t_mb[i]), range_m=float(r_mb[i]),
                               positive_phase_t_pos_s=float(t_pos[i]), peak_dP_pa=float(dP_mb[i]),
+                              rise_time_s=float(rise_mb[i]), nwave_fraction=float(nfrac_mb[i]),
                               atmospheric_attenuation_db=float(att_mb[i])))
         if ground_on:
             r = swr_reason[i]
@@ -275,6 +295,7 @@ def generate_clean(cfg):
             mbr = dict(active=r is None, inactive_reason=r, generated=bool(gen_mb and r is None))
             if r is None:
                 mbr.update(t_arrive_s=float(t_mbr[i]), delay_after_direct_s=float(t_mbr[i] - t_mb[i]),
+                           local_ground=bool(mbr_local[i]),
                            range_m=float(r_mbr[i]), positive_phase_t_pos_s=float(t_posr[i]),
                            peak_dP_pa=float(dP_mbr[i]), reflection_coeff=float(gnd["reflection_coeff_mb"]))
             rec.update(shockwave_reflected=swr, muzzle_blast_reflected=mbr)

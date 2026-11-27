@@ -1,0 +1,53 @@
+{
+  "dataset": "VehicleNoise",
+  "condition": "40 km/h",
+  "gps_speed_kmh_median": 39.4,
+  "source_recording": "2026-10-07 08:59:00 UTC (array serial 1304006)",
+  "cut_start_s": 27.0,
+  "duration_s": 20.0,
+  "sample_rate_hz": 51200,
+  "channels": 4,
+  "subtype": "PCM_24 (recorder 24-bit words, unchanged)",
+  "block_temperature_C": [
+    19.0
+  ],
+  "sensors": [
+    {
+      "channel": 1,
+      "sensor_id": "123456",
+      "sensitivity_V_per_Pa": 0.0088,
+      "x_m": 0.2055,
+      "y_m": 0.0,
+      "z_m": 0.0
+    },
+    {
+      "channel": 2,
+      "sensor_id": "123456",
+      "sensitivity_V_per_Pa": 0.0088,
+      "x_m": -0.1028,
+      "y_m": 0.178,
+      "z_m": 0.0
+    },
+    {
+      "channel": 3,
+      "sensor_id": "123456",
+      "sensitivity_V_per_Pa": 0.0088,
+      "x_m": -0.1028,
+      "y_m": -0.178,
+      "z_m": 0.0
+    },
+    {
+      "channel": 4,
+      "sensor_id": "123456",
+      "sensitivity_V_per_Pa": 0.0088,
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "z_m": 0.2412
+    }
+  ],
+  "level_dB_re_20uPa_FS1778": {
+    "MB 150-1000 Hz": 86.1,
+    "SW 1-4 kHz": 76.8
+  },
+  "calibration": "Pa = WAV sample (-1..1) x FS. FS = 1778 Pa reproduces the recording team's levels; a sound-level-meter cross-check suggests about 3 dB lower (FS ~1260 Pa); the Cipatat shockwave estimate is 1520 Pa. Uncertain +-3 dB."
+}

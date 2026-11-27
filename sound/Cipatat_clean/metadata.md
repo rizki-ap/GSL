@@ -39,20 +39,26 @@ Pearson r is the correlation of the clean and the real signal on aligned windows
 
 | Shot | SW peak, real / model (Pa) | N-wave duration, real / model (µs) | SW r | MB peak, real / model (Pa) | MB positive phase, real / model (ms) | MB r | SW→MB delay, real / model (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 01 | 106 / 93 | 248 / 210 | 0.93 | 2.2 / 35 | 2.1 / 0.53 | 0.72 | 443 / 450 |
-| 02 | 132 / 115 | 339 / 307 | 0.84 | 5.5 / 35 | 0.7 / 0.53 | 0.52 | 344 / 354 |
-| 03 | 74 / 189 | 325 / 240 | 0.89 | 3.2 / 21 | 1.4 / 0.53 | 0.31 | 607 / 680 |
-| 04 (5 rounds) | 175–191 / 91 | 255–273 / 318 | 0.82–0.84 | 3.0–3.5 / 35 | 3.3–3.5 / 0.53 | 0.67–0.71 | 436–443 / 408 |
-| 05 | 54 / 83 | 391 / 325 | 0.84 | 0.22 / 20 | 6.0 / 0.53 | 0.16 | 709 / 748 |
-| 06 (and 06a) | 124 / 124 | 458 / 424 | 0.87 | 0.67 / 14 | 3.4 / 0.53 | 0.87 | 1094 / 1096 |
-| 15 | 103 / 115 | 334 / 297 | 0.87 | 2.7 / 35 | 2.5 / 0.53 | 0.81 | 318 / 316 |
-| 16 | 88 / 81 | 249 / 220 | 0.94 | 1.8 / 35 | 3.1 / 0.53 | 0.77 | 427 / 440 |
-| 17 (5 shots) | 325–396 / 417 | 221–229 / 193 | 0.89–0.91 | 16–46 / 120 | 1.1–1.8 / 0.53 | 0.80–0.84 | 121–124 / 115 |
+| 01 | 106 / 93 | 248 / 210 | 0.93 | 2.2 / 26 | 2.1 / 0.53 | 0.52 | 443 / 450 |
+| 02 | 132 / 115 | 339 / 307 | 0.84 | 5.5 / 12 | 0.7 / 0.53 | 0.54 | 344 / 354 |
+| 03 | 74 / 189 | 325 / 240 | 0.89 | 3.2 / 9.6 | 1.4 / 0.53 | 0.40 | 607 / 680 |
+| 04 (5 rounds) | 175–191 / 91 | 255–273 / 318 | 0.82–0.84 | 3.0–3.5 / 29 | 3.3–3.5 / 0.53 | 0.85–0.88 | 436–443 / 408 |
+| 05 | 54 / 83 | 391 / 325 | 0.84 | 0.22 / 18 | 6.0 / 0.53 | 0.29 | 709 / 748 |
+| 06 (and 06a) | 124 / 124 | 458 / 424 | 0.87 | 0.67 / 9.0 | 3.4 / 0.53 | 0.90 | 1094 / 1096 |
+| 15 | 103 / 115 | 334 / 297 | 0.87 | 2.7 / 28 | 2.5 / 0.53 | 0.93 | 318 / 316 |
+| 16 | 88 / 81 | 249 / 220 | 0.94 | 1.8 / 29 | 3.1 / 0.53 | 0.76 | 427 / 440 |
+| 17 (5 shots) | 325–396 / 417 | 221–229 / 193 | 0.89–0.91 | 16–46 / 99–107 | 1.1–1.8 / 0.53 | 0.71–0.89 | 121–124 / 115 |
 
 - **Shockwave: good match, r = 0.82–0.94.** The model peaks are within about ±20 % of the real ones, except the three shots that `../Cipatat/metadata.md` already flags: shot-03 (model 2.5× too strong; miss distance probably larger), shot-04 (2× too weak; miss distance probably smaller) and shot-05 (1.5× too strong).
 - **Durations here are measured on the band-limited, upsampled signal.** They are 40–60 µs longer than those in `../Cipatat/metadata.md`, which used a different estimator. Real and clean are measured the same way, so the fit is not affected.
-- **Muzzle blast: the levels come from the recordings, not from the model.** At 88–764 m the generator's blast model (Kinney-Graham) is 3–90 times too strong and too short; it is used far outside its valid range. Its waveform shape (Friedlander) is kept.
-- **Muzzle blast: weaker match, r = 0.16–0.87.** The real far-field blasts have a much deeper negative phase than a Friedlander pulse (see the figure), and they carry a ground reflection. shot-03 (machinery noise) and shot-05 (0.22 Pa blast, near the noise) fit worst, because their blast barely stands out of the noise.
+- **Muzzle blast: the levels come from the recordings, not from the model.** At 88–764 m the generator's blast model (Kinney-Graham) is 2–80 times too strong and too short, because it is used far outside its valid range. Its waveform shape (Friedlander with the far-field rise time and N-wave fraction, see below) is kept.
+- **Muzzle blast: r = 0.29–0.93, median 0.86 (was 0.16–0.87, median 0.72).**
+  - **What changed (27 Nov 2026):** the generator's blast got a far-field shape, calibrated on these recordings.
+    - **Rise time:** 1.4 µs per metre of range, on top of air absorption. Measured: about 0.13 ms at 88 m and 0.35 ms at 300 m.
+    - **N-wave fraction:** r / (r + 400 m), which deepens the negative phase. The real negative/positive peak ratio is −0.33 at 88 m and −0.61 at 300 m, against −0.15 for a plain Friedlander pulse.
+  - **Effect:** most blasts now fit better (median r 0.72 → 0.86).
+  - **Worse:** shot-01 (0.72 → 0.52) and the last shot-17 round (0.84 → 0.71). Their real blasts have a long, ragged positive phase that neither shape follows.
+  - **Still the worst fits:** shot-03 (machinery noise) and shot-05 (0.22 Pa blast, near the noise), because their blast barely stands out of the noise.
 - **Timing:** the per-channel SW corrections are mostly below 50 µs. The top microphone (channel 4) arrives 70–160 µs earlier than the scene predicts in shots 02, 04, 06 and 17. This suggests that the bullets passed somewhat above the array, while the scene assumes a trajectory turned horizontally by the miss distance.
 
 ## What is left out, on purpose
