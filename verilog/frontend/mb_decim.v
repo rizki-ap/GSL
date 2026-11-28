@@ -19,9 +19,11 @@
 //    y_idx = output count (20 kHz index); mb_ring address = y_idx[11:0].
 //
 //  Timing (area-optimised, v2): one multiplier-accumulator, channels in
-//  sequence, one tap per cycle -> 4 x (63 + 2) + 3 = 263 cycles per output
+//  sequence, one tap per cycle -> 4 x (63 + 6) + 3 = 279 cycles per output
 //  (an output is due every 5 frames = 5000 cycles). History: 128 x 72-bit RAM.
 //  Same summation order as v1: byte-identical results.
+//  v3 (timing): RAM data and coefficient, product and the final rounding each
+//  get their own register stage.
 // ============================================================
 module mb_decim #(
     parameter TAP_INIT = "decim63.hex"
@@ -83,18 +85,27 @@ module mb_decim #(
     reg        busy;
     reg [1:0]  ch;                  // channel being filtered
     reg [6:0]  k;                   // tap being issued
-    reg [1:0]  pipe;                // read-latency pipeline (valid bits)
+    reg [3:0]  pipe;                // valid bits: [1] hq/hk, [2] hxr/hkr, [3] prod
+    reg [3:0]  plast;               // ... of the channel's last tap
+    reg [1:0]  fin;                 // 0 taps, 1 round, 2 saturate / write
     reg [63:0] ts_new;
     reg signed [42:0] acc;
     reg [6:0]  newest;
 
     wire signed [17:0] hx   = hq[71 - 18*ch -: 18];
-    wire signed [42:0] last = acc + hk * hx;          // includes the tap now arriving
+    reg  signed [17:0] hxr, hkr;
+    reg  signed [35:0] prod;
+    reg  signed [47:0] rcv;
+    always @(posedge clk) begin
+        hxr  <= hx;
+        hkr  <= hk;
+        prod <= hkr * hxr;
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             wptr <= 7'd0; ph <= 3'd0; filled <= 7'd0;
-            busy <= 1'b0; ch <= 2'd0; k <= 7'd0; pipe <= 2'b00;
+            busy <= 1'b0; ch <= 2'd0; k <= 7'd0; pipe <= 4'd0; plast <= 4'd0; fin <= 2'd0;
             y_valid <= 1'b0; y_idx <= 32'hFFFF_FFFF;
         end else begin
             y_valid <= 1'b0;
@@ -109,22 +120,28 @@ module mb_decim #(
                     newest <= wptr;
                     ts_new <= x_ts;
                     acc    <= 43'sd0;
+                    pipe   <= 4'd0; plast <= 4'd0; fin <= 2'd0;
                 end
             end
-            if (busy) begin
+            if (busy && fin == 2'd0) begin
                 // issue tap k of channel ch: history (newest - k), coefficient k
                 if (k < NT) begin
                     raddr <= newest - k;
                     taddr <= k[5:0];
                     k     <= k + 1'b1;
                 end
-                pipe <= {pipe[0], (k < NT)};
-                if (pipe[1])
-                    acc <= last;
-                if (k == NT && pipe == 2'b10) begin       // last tap of this channel arriving
-                    y_data[71 - 18*ch -: 18] <= sat18(rconv(last, 17));
+                pipe  <= {pipe[2:0], (k < NT)};
+                plast <= {plast[2:0], (k == NT - 1)};
+                if (pipe[3]) acc <= acc + prod;
+                if (pipe[3] && plast[3]) fin <= 2'd1;   // last tap of this channel added
+            end else if (busy && fin == 2'd1) begin
+                rcv <= rconv(acc, 17);
+                fin <= 2'd2;
+            end else if (busy) begin
+                begin
+                    y_data[71 - 18*ch -: 18] <= sat18(rcv);
                     acc  <= 43'sd0;
-                    pipe <= 2'b00;
+                    pipe <= 4'd0; plast <= 4'd0; fin <= 2'd0;
                     if (ch == 2'd3) begin
                         busy    <= 1'b0;
                         y_valid <= 1'b1;

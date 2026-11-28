@@ -40,6 +40,10 @@
 //  Otherwise the job is dropped and reported (late_valid / late_cnt).
 //  Overflow (a pending FIFO full when an event arrives) drops the event's jobs
 //  and counts ovf_cnt; processor jobs wait instead.
+//  MB entries (events and processor jobs) reach the MB FIFO through a 2-stage
+//  pipeline for the x_ts -> 20 kHz conversion (timing): the y state and every
+//  field are captured in the arrival cycle, and the FIFO fill counts the
+//  entries in flight, so the result is the same as a direct write.
 // ============================================================
 module evt_sched #(
     parameter SW_RAW = 13                   // sw_ring address width (8192 = 82 ms)
@@ -123,7 +127,16 @@ module evt_sched #(
     reg [PW-1:0] sp [0:3]; reg [2:0] sp_w, sp_r;
     reg [PW-1:0] mp [0:3]; reg [2:0] mp_w, mp_r;
     wire sp_empty = (sp_w == sp_r), sp_full = (sp_w - sp_r == 3'd4);
-    wire mp_empty = (mp_w == mp_r), mp_full = (mp_w - mp_r == 3'd4);
+    wire mp_empty = (mp_w == mp_r);
+    // MB conversion pipeline: c1 (arrival: start time, y state, fields), c2 (difference)
+    reg          c1_v, c2_v;
+    reg  [31:0]  c1_t, c1_yts, c1_y, c2_y;
+    reg          c1_ys, c2_bad;
+    reg  [17:0]  c2_v18;
+    reg  [48:0]  c1_f, c2_f;            // {host, two, b1, b0, tstep, maxlag, len}
+    reg  [15:0]  c1_id, c2_id;
+    wire [3:0]   mp_fill = {1'b0, mp_w - mp_r} + {3'd0, c1_v} + {3'd0, c2_v};
+    wire mp_full = (mp_fill >= 4'd4);
 
     function [PW-1:0] pent;
         input bad, host, two; input [1:0] b1, b0; input [23:0] ts; input [6:0] ml;
@@ -145,11 +158,9 @@ module evt_sched #(
     wire        host_take = hj_req && !hj_ack && !ev_valid &&
                             (hj_type ? !mp_full : !sp_full);
     wire [31:0] cv_t   = ev_valid ? (ev_mb_on - 32'd5 * {20'd0, cfg_mb_pre}) : hj_start;
-    wire [31:0] cv_d   = yts_last - cv_t;
-    wire        cv_bad = !y_seen || cv_d[31] || (cv_d[30:17] != 14'd0);
-    wire [17:0] cv_v   = cv_d[17:0] + 18'd2;
-    wire [35:0] cv_q   = cv_v * 18'd52429;
-    wire [31:0] cv_idx = y_last - {17'd0, cv_q[32:18]};
+    wire [31:0] cv_d   = c1_yts - c1_t;                       // stage c1 -> c2
+    wire [35:0] cv_q   = c2_v18 * 18'd52429;                  // stage c2 -> FIFO
+    wire [31:0] cv_idx = c2_y - {17'd0, cv_q[32:18]};
 
     // ---- release ----
     wire [PW-1:0] sh = sp[sp_r[1:0]];
@@ -164,8 +175,11 @@ module evt_sched #(
     reg [PW:0] jq [0:3];
     reg [2:0]  jq_w, jq_r;
     wire jq_empty = (jq_w == jq_r), jq_full = (jq_w - jq_r == 3'd4);
-    wire do_sw = !jq_full && sw_rel;                  // SW first
-    wire do_mb = !jq_full && !sw_rel && mb_rel;
+    // release decisions registered (timing); after a release one cycle is
+    // skipped so the decision always reflects the current FIFO heads
+    reg  sw_rel_q, mb_rel_q, rel_cool;
+    wire do_sw = !jq_full && !rel_cool && sw_rel_q;                  // SW first
+    wire do_mb = !jq_full && !rel_cool && !sw_rel_q && mb_rel_q;
 
     wire [PW:0]   hd    = jq[jq_r[1:0]];
     wire          hd_t  = hd[PW];
@@ -174,7 +188,7 @@ module evt_sched #(
                           (hd_age < (hd_t ? MB_RING : SW_RING) - MARGIN);
     reg           cool;
 
-    assign busy = !sp_empty || !mp_empty || !jq_empty || job_valid || cool;
+    assign busy = !sp_empty || !mp_empty || !jq_empty || job_valid || cool || c1_v || c2_v;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -188,7 +202,12 @@ module evt_sched #(
             job_start <= 13'd0; job_len <= 12'd0; job_maxlag <= 7'd0; job_lwext <= 5'd0;
             job_tstep <= 24'd0;
             late_id <= 16'd0; late_type <= 1'b0; late_band <= 2'd0; late_host <= 1'b0;
+            c1_v <= 1'b0; c2_v <= 1'b0;
+            sw_rel_q <= 1'b0; mb_rel_q <= 1'b0; rel_cool <= 1'b0;
         end else begin
+            sw_rel_q <= sw_rel;
+            mb_rel_q <= mb_rel;
+            rel_cool <= do_sw || do_mb;
             job_valid  <= 1'b0;
             late_valid <= 1'b0;
             hj_ack     <= 1'b0;
@@ -207,21 +226,34 @@ module evt_sched #(
                     sp_w <= sp_w + 1'b1;
                 end
             end
+            // MB entries: stage c1 (arrival)
+            c1_v <= 1'b0;
+            c1_t <= cv_t; c1_yts <= yts_last; c1_y <= y_last; c1_ys <= y_seen;
             if (want_mb) begin
                 if (mp_full) ovf_cnt <= ovf_cnt + 1'b1;
                 else begin
-                    mp[mp_w[1:0]] <= pent(cv_bad, 1'b0, &cfg_mb_bands, 2'd2,
-                                          cfg_mb_bands[0] ? 2'd1 : 2'd2, cfg_mb_tstep, cfg_mb_maxlag,
-                                          cfg_mb_len, cv_idx, next_id);
-                    mp_w <= mp_w + 1'b1;
+                    c1_v  <= 1'b1;
+                    c1_f  <= {1'b0, &cfg_mb_bands, 2'd2, cfg_mb_bands[0] ? 2'd1 : 2'd2,
+                              cfg_mb_tstep, cfg_mb_maxlag, cfg_mb_len};
+                    c1_id <= next_id;
                 end
+            end
+            // stage c2: window start relative to the newest MB sample
+            c2_v   <= c1_v;
+            c2_f   <= c1_f; c2_id <= c1_id; c2_y <= c1_y;
+            c2_bad <= !c1_ys || cv_d[31] || (cv_d[30:17] != 14'd0);
+            c2_v18 <= cv_d[17:0] + 18'd2;
+            // write: 20 kHz index
+            if (c2_v) begin
+                mp[mp_w[1:0]] <= {c2_bad, c2_f, cv_idx, c2_id};
+                mp_w <= mp_w + 1'b1;
             end
             if (host_take) begin
                 hj_ack <= 1'b1;
                 if (hj_type) begin
-                    mp[mp_w[1:0]] <= pent(cv_bad, 1'b1, 1'b0, 2'd0, hj_band, hj_tstep, hj_maxlag,
-                                          hj_len, cv_idx, hj_tag);
-                    mp_w <= mp_w + 1'b1;
+                    c1_v  <= 1'b1;
+                    c1_f  <= {1'b1, 1'b0, 2'd0, hj_band, hj_tstep, hj_maxlag, hj_len};
+                    c1_id <= hj_tag;
                 end else begin
                     sp[sp_w[1:0]] <= pent(1'b0, 1'b1, 1'b0, 2'd0, hj_band, hj_tstep, hj_maxlag,
                                           hj_len, hj_start, hj_tag);

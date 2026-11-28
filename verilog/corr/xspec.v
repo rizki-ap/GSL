@@ -161,6 +161,14 @@ module xspec #(
         end
     endfunction
 
+    // per-pair shifts, computed every cycle from maxor (timing: the leading-one
+    // search gets its own cycle; S_FLUSH waits one cycle so they are current)
+    reg [5:0] sh_pre [0:5];
+    reg       fl_wait;
+    integer   si;
+    always @(posedge clk)
+        for (si = 0; si < 6; si = si + 1) sh_pre[si] <= sh_of(maxor[si]);
+
     always @(posedge clk) begin
         if (rd_slot && ph == 3'd1) begin
             zk0 <= z0_rdata;
@@ -287,6 +295,7 @@ module xspec #(
             mode_r  <= 1'b0;
             bank_r  <= 2'd0;
             pass    <= 1'b1;
+            fl_wait <= 1'b0;
             sh[0] <= 6'd0; sh[1] <= 6'd0; sh[2] <= 6'd0;
             sh[3] <= 6'd0; sh[4] <= 6'd0; sh[5] <= 6'd0;
         end else begin
@@ -323,11 +332,14 @@ module xspec #(
                 end
 
                 S_FLUSH: begin
-                    if (pipe_empty) begin
+                    if (pipe_empty && !pass && !fl_wait) begin
+                        fl_wait <= 1'b1;                // sh_pre catches up with maxor
+                    end else if (pipe_empty) begin
+                        fl_wait <= 1'b0;
                         if (!pass) begin                // XCORR: shifts, then pass B
-                            sh[0] <= sh_of(maxor[0]); sh[1] <= sh_of(maxor[1]);
-                            sh[2] <= sh_of(maxor[2]); sh[3] <= sh_of(maxor[3]);
-                            sh[4] <= sh_of(maxor[4]); sh[5] <= sh_of(maxor[5]);
+                            sh[0] <= sh_pre[0]; sh[1] <= sh_pre[1];
+                            sh[2] <= sh_pre[2]; sh[3] <= sh_pre[3];
+                            sh[4] <= sh_pre[4]; sh[5] <= sh_pre[5];
                             pass  <= 1'b1;
                             slot  <= {(AW+1){1'b0}};
                             ph    <= 3'd0;

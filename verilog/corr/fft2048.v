@@ -168,9 +168,7 @@ module fft2048 #(
     wire signed [DW-1:0] b_im_i = swap_in ? rd_b[2*DW-1:DW] : rd_b[DW-1:0];
 
     // |v| >= 2^16  <=>  the two top bits differ
-    wire in_bad = (stage == 4'd0) && v1 &&
-                  ((a_re_i[DW-1] ^ a_re_i[DW-2]) | (a_im_i[DW-1] ^ a_im_i[DW-2]) |
-                   (b_re_i[DW-1] ^ b_re_i[DW-2]) | (b_im_i[DW-1] ^ b_im_i[DW-2]));
+    // (checked one cycle later on the registered operands, below)
 
     reg signed [DW-1:0] a_re_r, a_im_r, b_re_r, b_im_r;
     reg signed [TW-1:0] w_re_r, w_im_r;
@@ -182,6 +180,13 @@ module fft2048 #(
         w_re_r <= w_re;   w_im_r <= w_im;
         byp_r  <= byp1;
     end
+
+    // input range check on the registered stage-0 operands (timing)
+    reg  in_chk;                              // stage 0 operands valid in *_r
+    always @(posedge clk) in_chk <= (stage == 4'd0) && v1;
+    wire in_bad = in_chk &&
+                  ((a_re_r[DW-1] ^ a_re_r[DW-2]) | (a_im_r[DW-1] ^ a_im_r[DW-2]) |
+                   (b_re_r[DW-1] ^ b_re_r[DW-2]) | (b_im_r[DW-1] ^ b_im_r[DW-2]));
 
     // ------------------------------------------------------------
     // Cycles t+2, t+3: butterfly

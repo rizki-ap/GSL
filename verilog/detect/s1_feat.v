@@ -15,8 +15,9 @@
 //  re-centring step (SW-band candidates, at most 3) whose windows would
 //  be clamped is not taken (stop flag).
 //
-//  Rings read (one read per cycle, data one cycle later; address = sample
-//  index, the top level takes it modulo the ring depth):
+//  Rings read (one read per cycle, data TWO cycles later: the top level
+//  registers the ring-select mux output; address = sample index, the top
+//  level takes it modulo the ring depth):
 //    0 HF  (F16)  1 HF5 (F16)  2 LF5 (F16)  3 EC (F16)
 //    4 BB  (4 x signed F16)    5 LFD (F16, decimated lf5, index = sample / DEC)
 //
@@ -41,7 +42,7 @@ module s1_feat #(
     // rings
     output reg  [2:0]        rsel,         // combinational with raddr
     output reg  [IW-1:0]     raddr,
-    input  wire [63:0]       rdata,        // ring rsel at raddr, one cycle later (F16 in [15:0], BB 64 bit)
+    input  wire [63:0]       rdata,        // ring rsel at raddr, two cycles later (F16 in [15:0], BB 64 bit)
     // event record
     output reg               ev_valid,
     output reg  [IW-1:0]     ev_idx,
@@ -91,7 +92,7 @@ module s1_feat #(
     endfunction
 
     // ---------------------------------------------------------- candidate context
-    reg [IW-1:0] cidx, hi, AI;
+    reg [IW-1:0] cidx, hi, hi1, AI;   // hi1 = hi + 1 (window ends are clamped to it)
     reg          ALF;
     reg signed [31:0] nh, nl, ne;
     reg          clampf;
@@ -120,8 +121,13 @@ module s1_feat #(
     // op: 0 argmax, 1 max, 2 sum of lin, 3 count(v <= key)
     reg [1:0]    sop;
     reg [2:0]    sring;
-    reg [IW-1:0] sj, sb, sjd;
+    reg [IW-1:0] sj, sb, sjd, sjd2, sjd3;
     reg          sok, shave;
+    // read pipeline: address sj issued at t, (sok, sjd) at t+1, (sok2, sjd2, rdata) at t+2,
+    // (sok3, sjd3) and the values derived from rdata (d16, dlin, dx10, dbb, dabs, drsb, dsb2) at t+3.
+    // A full-window loop drains in its end state in three phases (ed = 0, 1, 2: data L-2, L-1, L).
+    reg          sok2, sok3;
+    reg [1:0]    ed;
     reg [15:0]   sbest;
     reg [IW-1:0] sbi;
     reg [63:0]   ssum;
@@ -155,6 +161,19 @@ module s1_feat #(
     reg [6:0]    lg_ret;
     reg signed [31:0] L1, L2, L3, L4;
 
+    // pipelined steps (timing: one operation per state)
+    reg [63:0]   hf3;             // 3 * lin16(r_hfph), the SW-onset threshold
+    reg [2:0]    mq;              // F_MB2S: rec_sw entry
+    reg          mhp;             // F_MB2S: an SW before the MB peak found
+    reg [IW-1:0] mpv, mback;      // its index; MB back limit
+    reg [9:0]    mf, mex;         // explut address / data
+    reg [5:0]    mp_;             // flo exponent
+    reg [63:0]   mep, mf10, md;   // lin16(epk), 10 * flo, max(lin16(epk) - flo, 0)
+    reg [IW-1:0] dx1;             // A_D: max(1, pl - T50)
+    reg [22:0]   gprod;           // A_G3: mantissa(hfph) * clen
+    reg [5:0]    gsh;             //       its shift
+    reg [15:0]   rmn, rmx, rtot;  // R_SORT: min, max, sum of the 4 rise times
+
     // MB
     reg [IW-1:0] pk, mba, mbon;
     reg [15:0]   epk;
@@ -174,14 +193,16 @@ module s1_feat #(
         S_RUN = 7'd40, S_END = 7'd41,
         R_INIT = 7'd50, R_P1 = 7'd51, R_P1E = 7'd52, R_P2 = 7'd53, R_P3S = 7'd54, R_P3 = 7'd55,
         R_P3E = 7'd56, R_P4S = 7'd57, R_P4 = 7'd58, R_P4E = 7'd59, R_P5S = 7'd63, R_P5 = 7'd64,
-        R_SORT = 7'd65,
+        R_SORT = 7'd65, R_SORT2 = 7'd66,
+        F_MB2S = 7'd12, F_MB2B = 7'd13, F_MB2C = 7'd14, F_MB2D = 7'd15, F_MB3A = 7'd16, F_MB3B = 7'd17,
+        A_D5 = 7'd39, A_G3M = 7'd42, A_D4P = 7'd18, F_IDLE2 = 7'd19,
         L_0 = 7'd60, L_1 = 7'd61, L_2 = 7'd62;
     reg [6:0] at_ret;
 
-    // clamp a window end to hi + 1
+    // clamp a window end to hi + 1 (h1 = hi1)
     function [IW-1:0] clampb;
-        input [IW-1:0] b, h;
-        clampb = ($signed(b) > $signed(h + 1)) ? h + 1 : b;
+        input [IW-1:0] b, h1;
+        clampb = ($signed(b) > $signed(h1)) ? h1 : b;
     endfunction
 
     // ring read address (combinational, from the scan / loop registers)
@@ -192,24 +213,60 @@ module s1_feat #(
     wire [15:0] rd16 = rdata[15:0];
     wire signed [39:0] rbb = slin(rdata[(3 - rch)*16 +: 16]);
     wire signed [39:0] rabs = rbb < 0 ? -rbb : rbb;
+    // rsg * rbb and rsg2 * rbb with rsg, rsg2 in {-1, 0, 1}: a negate, not a multiplier
+    wire signed [39:0] rsb  = (rsg  == 40'sd1) ? rbb : (rsg  == -40'sd1) ? -rbb : 40'sd0;
+    wire signed [39:0] rsb2 = (rsg2 == 40'sd1) ? rbb : (rsg2 == -40'sd1) ? -rbb : 40'sd0;
+
+    // third read stage: values derived from the ring data, one cycle after rdata
+    reg [15:0]   d16;
+    reg [7:0]    hb3;             // A_D2: histogram bin of the datum
+    reg          hm3;             //       datum counted in this pass
+    reg [63:0]   dlin, dx10;      // lin16(rd16), 10 * lin16(rd16)
+    reg signed [39:0] dbb, dabs, drsb, dsb2;
+    always @(posedge clk) begin
+        d16  <= rd16;
+        hb3  <= mpass ? rd16[7:0] : rd16[15:8];         // histogram bin (median passes)
+        hm3  <= !mpass || rd16[15:8] == mhb;            // ... counted in this pass
+        dlin <= lin16(rd16);
+        dx10 <= 10 * lin16(rd16);
+        dbb  <= rbb;
+        dabs <= rabs;
+        drsb <= rsb;
+        dsb2 <= rsb2;
+    end
+    reg [IW-1:0] w1m1, mwm1;      // w1 - 1, mw - 1
+    reg [12:0]   hv;              // A_D4: hist[mb8], read one cycle ahead
+    reg [IW-1:0] q_idx, q_hi;     // F_IDLE -> F_IDLE2: FIFO head (registered)
+    reg          q_kind;
+    reg signed [31:0] q_nh, q_nl, q_ne;
+    reg signed [39:0] rav9;       // 9 * rav
 
     integer q;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             st <= F_IDLE; busy <= 1'b0; cf_pop <= 1'b0; ev_valid <= 1'b0; tl_go <= 1'b0;
             rec_v <= 4'd0; recsw_v <= 4'd0; sok <= 1'b0; sring <= 3'd0; sj <= 0;
-            late_cnt <= 8'd0; cache_v <= 1'b0;
+            late_cnt <= 8'd0; cache_v <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; ed <= 2'd0;
         end else begin
             cf_pop <= 1'b0; ev_valid <= 1'b0; tl_go <= 1'b0;
+            sok2 <= sok; sjd2 <= sjd;          // (early exits below clear sok2, sok3)
+            sok3 <= sok2; sjd3 <= sjd2;
             case (st)
             // ================================================ candidate
-            F_IDLE: begin
+            F_IDLE: begin                   // register the FIFO head (timing), then wait in F_IDLE2
                 busy <= 1'b0;
-                if (!cf_empty && $signed(a_now) >= $signed(cf_idx + L_F)) begin
+                if (!cf_empty) begin
+                    q_idx <= cf_idx; q_hi <= cf_idx + L_F; q_kind <= cf_kind;
+                    q_nh <= cf_nh; q_nl <= cf_nl; q_ne <= cf_ne;
+                    st <= F_IDLE2;
+                end
+            end
+            F_IDLE2: begin                  // start once every ring holds hi (the head stays until popped)
+                if ($signed(a_now) >= $signed(q_hi)) begin
                     cf_pop <= 1'b1; busy <= 1'b1;
-                    if ($signed(a_now - cf_idx - L_F) > $signed(SLACK) && late_cnt != 8'hFF) late_cnt <= late_cnt + 1'b1;
-                    cidx <= cf_idx; hi <= cf_idx + L_F; AI <= cf_idx; ALF <= cf_kind;
-                    nh <= cf_nh; nl <= cf_nl; ne <= cf_ne;
+                    if ($signed(a_now - q_hi) > $signed(SLACK) && late_cnt != 8'hFF) late_cnt <= late_cnt + 1'b1;
+                    cidx <= q_idx; hi <= q_hi; hi1 <= q_hi + 1; AI <= q_idx; ALF <= q_kind;
+                    nh <= q_nh; nl <= q_nl; ne <= q_ne;
                     nrec <= 0; iter <= 0; stopf <= 1'b0; clampf <= 1'b0;
                     at_ret <= F_R0; st <= A_BEGIN;
                 end
@@ -246,18 +303,19 @@ module s1_feat #(
                     else if (r_snr_l >= L_MB_SNR && (r_snr_h - r_snr_l) <= L_MB_HFX && r_prom >= L_MB_PROM) cls <= 2'd2;
                     else cls <= 2'd0;
                     // SW onset: scan down from ph
+                    hf3 <= 3 * lin16(r_hfph);
                     sring <= R_HF; sj <= r_ph; sok <= 1'b0; swon <= r_ph - T2;
                     st <= F_SWON;
                 end
             end
             F_SWON: begin
-                // data for sjd: first (from the top) with 10*hf[j] < 3*hf[ph]
+                // data for sjd3: first (from the top) with 10*hf[j] < 3*hf[ph]
                 sok <= 1'b1; sjd <= sj;
-                if (sok && (10 * lin16(rd16) < 3 * lin16(r_hfph))) begin
-                    swon <= sjd + 1; sok <= 1'b0;
+                if (sok3 && (dx10 < hf3)) begin
+                    swon <= sjd3 + 1; sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0;
                     st <= F_MB;
-                end else if (sok && sjd == r_ph - T2) begin
-                    sok <= 1'b0; st <= F_MB;
+                end else if (sok3 && sjd3 == r_ph - T2) begin
+                    sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_MB;
                 end else begin
                     sj <= sj - 1;
                 end
@@ -265,30 +323,48 @@ module s1_feat #(
             F_MB: begin
                 // MB peak: argmax EC over [pl - T10, pl + T20)
                 sop <= 2'd0; sring <= R_EC; sj <= r_pl - T10;
-                sb <= clampb(r_pl + T20, hi); if ($signed(r_pl + T20) > $signed(hi + 1)) clampf <= 1'b1;
+                sb <= clampb(r_pl + T20, hi1); if ($signed(r_pl + T20) > $signed(hi1)) clampf <= 1'b1;
                 sok <= 1'b0; shave <= 1'b0; sret <= F_MB2; st <= S_RUN;
             end
+            // MB peak found (sbi, sbest). Back limit: 10 ms, or up to T3 after the
+            // latest SW before the peak (at least T1). Noise floor flo = 2^(ne/1024).
+            // Split into one step per state (was 44 logic levels in one state).
             F_MB2: begin : mb2
-                reg [IW-1:0] back, pv; reg hp; reg [IW-1:0] nq; reg [5:0] p_; reg [9:0] f_;
+                reg [IW-1:0] nq;
                 pk <= sbi; epk <= sbest;
-                back = T10 + (sbi - r_pl);
-                hp = 1'b0; pv = 0;
-                for (q = 0; q < 4; q = q + 1)
-                    if (recsw_v[q] && $signed(rec_sw[q]) < $signed(sbi) && (!hp || $signed(rec_sw[q]) > $signed(pv))) begin
-                        hp = 1'b1; pv = rec_sw[q];
-                    end
-                if (hp) begin
-                    if ($signed(sbi - pv - T3) < $signed(back)) back = sbi - pv - T3;
-                    if ($signed(back) < $signed(T1)) back = T1;
-                end
-                mba <= sbi - back;
+                mback <= T10 + (sbi - r_pl);
+                mq <= 3'd0; mhp <= 1'b0; mpv <= 0;
                 nq = (ne < 0) ? 0 : (ne >>> 10);
-                p_ = nq >> 10; f_ = nq[9:0];
-                flo <= ({53'd0, 1'b1, explut[f_]} << p_) >> 10;
-                st <= F_MB3;
+                mp_ <= nq >> 10; mf <= nq[9:0];
+                st <= F_MB2S;
+            end
+            F_MB2S: begin                   // latest SW before the peak, one entry per cycle
+                if (mq < 3'd4) begin
+                    if (recsw_v[mq[1:0]] && $signed(rec_sw[mq[1:0]]) < $signed(pk) && (!mhp || $signed(rec_sw[mq[1:0]]) > $signed(mpv))) begin
+                        mhp <= 1'b1; mpv <= rec_sw[mq[1:0]];
+                    end
+                    mq <= mq + 1'b1;
+                end else st <= F_MB2B;
+                if (mq == 3'd0) mex <= explut[mf];
+            end
+            F_MB2B: begin
+                if (mhp && $signed(pk - mpv - T3) < $signed(mback)) mback <= pk - mpv - T3;
+                flo <= ({53'd0, 1'b1, mex} << mp_) >> 10;
+                st <= F_MB2C;
+            end
+            F_MB2C: begin
+                if (mhp && $signed(mback) < $signed(T1)) mback <= T1;
+                mep  <= lin16(epk);
+                mf10 <= 10 * flo;
+                st <= F_MB2D;
+            end
+            F_MB2D: begin
+                mba <= pk - mback;
+                md  <= (mep > flo) ? mep - flo : 64'd0;
+                st  <= F_MB3;
             end
             F_MB3: begin
-                thr10 <= 10 * flo + ((lin16(epk) > flo) ? 3 * (lin16(epk) - flo) : 64'd0);
+                thr10 <= mf10 + 3 * md;
                 mw <= ((pk - mba + 1) < HOLD) ? (pk - mba + 1) : HOLD;
                 mbon <= pk; mrun <= 0;
                 sring <= R_EC; sj <= mba; sok <= 1'b0;
@@ -296,13 +372,15 @@ module s1_feat #(
             end
             F_MB4: begin
                 // onset_sustained: first run of mw samples with 10*ec >= thr10, within [mba, pk]
+                // (mw >= 1, so the run is complete when this sample is loud and mrun >= mw - 1)
                 sok <= 1'b1; sjd <= sj;
-                if (sok) begin : run
-                    reg [IW-1:0] r;
-                    r = (10 * lin16(rd16) >= thr10) ? mrun + 1 : 0;
-                    mrun <= r;
-                    if (r >= mw) begin mbon <= sjd - mw + 1; sok <= 1'b0; st <= F_OUT; end
-                    else if (sjd == pk) begin sok <= 1'b0; st <= F_OUT; end
+                mwm1 <= mw - 1;
+                if (sok3) begin : run
+                    reg loud;
+                    loud = (dx10 >= thr10);
+                    mrun <= loud ? mrun + 1 : 0;
+                    if (loud && mrun >= mwm1) begin mbon <= sjd3 - mw + 1; sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_OUT; end
+                    else if (sjd3 == pk) begin sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_OUT; end
                     else sj <= sj + 1;
                 end else sj <= sj + 1;
             end
@@ -325,8 +403,8 @@ module s1_feat #(
             A_BEGIN: begin
                 if (ALF) begin
                     // MB-band origin: LF5 peak within +-10 ms anchors the event
-                    sop <= 2'd0; sring <= R_LF5; sj <= AI - T10; sb <= clampb(AI + T10, hi);
-                    if ($signed(AI + T10) > $signed(hi + 1)) clampf <= 1'b1;
+                    sop <= 2'd0; sring <= R_LF5; sj <= AI - T10; sb <= clampb(AI + T10, hi1);
+                    if ($signed(AI + T10) > $signed(hi1)) clampf <= 1'b1;
                     sok <= 1'b0; shave <= 1'b0; sret <= A_A; st <= S_RUN;
                 end else begin
                     st <= A_A;
@@ -339,14 +417,14 @@ module s1_feat #(
                     if (ALF) begin aa = sbi - T8; bb = sbi + T3; end
                     else begin aa = AI - T10; bb = AI + T20; end
                     a_ <= aa; b_ <= bb;
-                    sop <= 2'd0; sring <= R_HF; sj <= aa; sb <= clampb(bb, hi);
-                    if ($signed(bb) > $signed(hi + 1)) clampf <= 1'b1;
+                    sop <= 2'd0; sring <= R_HF; sj <= aa; sb <= clampb(bb, hi1);
+                    if ($signed(bb) > $signed(hi1)) clampf <= 1'b1;
                 end
                 sok <= 1'b0; shave <= 1'b0; sret <= A_B; st <= S_RUN;
             end
             A_B: begin
                 ph <= sbi; hfph <= sbest;
-                sop <= 2'd1; sring <= R_HF5; sj <= a_; sb <= clampb(b_, hi);
+                sop <= 2'd1; sring <= R_HF5; sj <= a_; sb <= clampb(b_, hi1);
                 sok <= 1'b0; shave <= 1'b0; sret <= A_C; st <= S_RUN;
             end
             A_C: begin
@@ -355,25 +433,30 @@ module s1_feat #(
                     reg [IW-1:0] la, lb;
                     if (ALF) begin la = ph - T3; lb = ph + T12; end
                     else begin la = a_; lb = b_; end
-                    sop <= 2'd0; sring <= R_LF5; sj <= la; sb <= clampb(lb, hi);
-                    if ($signed(lb) > $signed(hi + 1)) clampf <= 1'b1;
+                    sop <= 2'd0; sring <= R_LF5; sj <= la; sb <= clampb(lb, hi1);
+                    if ($signed(lb) > $signed(hi1)) clampf <= 1'b1;
                 end
                 sok <= 1'b0; shave <= 1'b0; sret <= A_D; st <= S_RUN;
             end
             A_D: begin : wd
-                reg [IW-1:0] x0, x1, j0, j1;
+                reg [IW-1:0] x0, j0;
                 pl <= sbi; lfpl <= sbest;
                 // decimated indices j in [ceil((pl - T250) / DEC), ceil(max(1, pl - T50) / DEC))
                 x0 = sbi - T250;
                 j0 = $signed(x0 + DEC - 1) >>> DEC_SH;
                 if ($signed(j0) < 0) j0 = 0;
-                x1 = ($signed(sbi - T50) > 1) ? sbi - T50 : 1;
-                j1 = (x1 + DEC - 1) >> DEC_SH;
-                mj0 <= j0; mj1 <= j1;
-                if ($signed(j1) <= $signed(j0)) begin bg <= 16'd0; st <= A_E; end
-                else if (cache_v && cache_pl == sbi) begin bg <= cache_bg; st <= A_E; end
+                mj0 <= j0;
+                dx1 <= ($signed(sbi - T50) > 1) ? sbi - T50 : 1;
+                st <= A_D5;
+            end
+            A_D5: begin : wd5
+                reg [IW-1:0] j1;
+                j1 = (dx1 + DEC - 1) >> DEC_SH;
+                mj1 <= j1;
+                if ($signed(j1) <= $signed(mj0)) begin bg <= 16'd0; st <= A_E; end
+                else if (cache_v && cache_pl == pl) begin bg <= cache_bg; st <= A_E; end
                 else begin
-                    mk <= (j1 - j0 - 1) >> 1;          // lower median: element k of the sorted set
+                    mk <= (j1 - mj0 - 1) >> 1;         // lower median: element k of the sorted set
                     mpass <= 1'b0; mb8 <= 8'd0;
                     st <= A_DCLR;
                 end
@@ -385,23 +468,26 @@ module s1_feat #(
             end
             A_D2: begin                     // histogram of the high (pass 0) / low (pass 1) byte
                 sok <= 1'b1; sjd <= sj;
-                if (sok && (!mpass || rd16[15:8] == mhb)) begin
-                    if (!mpass) hist[rd16[15:8]] <= hist[rd16[15:8]] + 1'b1;
-                    else        hist[rd16[7:0]]  <= hist[rd16[7:0]]  + 1'b1;
+                if (sok3 && hm3) begin
+                    hist[hb3] <= hist[hb3] + 1'b1;
                 end
                 if (sj + 1 == mj1) st <= A_D3;
                 sj <= sj + 1;
             end
-            A_D3: begin
-                if (!mpass || rd16[15:8] == mhb) begin
-                    if (!mpass) hist[rd16[15:8]] <= hist[rd16[15:8]] + 1'b1;
-                    else        hist[rd16[7:0]]  <= hist[rd16[7:0]]  + 1'b1;
+            A_D3: begin                     // drain: data L-2, L-1, L (ed = 0, 1, 2)
+                if ((ed == 2'd2 || sok3) && hm3) begin
+                    hist[hb3] <= hist[hb3] + 1'b1;
                 end
-                sok <= 1'b0; mb8 <= 8'd0; mcum <= 13'd0;
+                sok <= 1'b0;
+                if (ed != 2'd2) ed <= ed + 2'd1;
+                else begin ed <= 2'd0; mb8 <= 8'd0; mcum <= 13'd0; st <= A_D4P; end
+            end
+            A_D4P: begin                    // read hist[0] (hv = hist[mb8] from here on)
+                hv <= hist[mb8];
                 st <= A_D4;
             end
             A_D4: begin                     // bin holding rank mk
-                if (mk < mcum + hist[mb8]) begin
+                if (mk < mcum + hv) begin
                     if (!mpass) begin
                         mhb <= mb8; mk <= mk - mcum; mpass <= 1'b1;
                         mb8 <= 8'd0; st <= A_DCLR;
@@ -411,14 +497,15 @@ module s1_feat #(
                         st <= A_E;
                     end
                 end else begin
-                    mcum <= mcum + hist[mb8]; mb8 <= mb8 + 1'b1;
+                    mcum <= mcum + hv; mb8 <= mb8 + 1'b1;
+                    hv   <= hist[mb8 + 8'd1];
                 end
             end
             A_E: begin : we
                 reg [IW-1:0] x0, x1;
                 x0 = ph - T5;
-                x1 = clampb(ph + T15, hi);
-                if ($signed(ph + T15) > $signed(hi + 1)) clampf <= 1'b1;
+                x1 = clampb(ph + T15, hi1);
+                if ($signed(ph + T15) > $signed(hi1)) clampf <= 1'b1;
                 clen <= x1 - x0;
                 sop <= 2'd2; sring <= R_HF; sj <= x0; sb <= x1;
                 sok <= 1'b0; shave <= 1'b0; ssum <= 0; sret <= A_E2; st <= S_RUN;
@@ -426,15 +513,21 @@ module s1_feat #(
             A_E2: begin
                 csum <= ssum;
                 rch <= 0;
-                w0 <= ph - T1; w1 <= clampb(ph + T1, hi);
-                if ($signed(ph + T1) > $signed(hi + 1)) clampf <= 1'b1;
+                w0 <= ph - T1; w1 <= clampb(ph + T1, hi1);
+                if ($signed(ph + T1) > $signed(hi1)) clampf <= 1'b1;
                 st <= R_INIT;
             end
             // ---- logs and features
             A_G: begin lg_in <= lin16(hf5max); lg_ret <= A_G1; st <= L_0; end
             A_G1: begin L1 <= lg_out; lg_in <= lin16(lfpl); lg_ret <= A_G2; st <= L_0; end
             A_G2: begin L2 <= lg_out; lg_in <= lin16(bg); lg_ret <= A_G3; st <= L_0; end
-            A_G3: begin L3 <= lg_out; lg_in <= lin16(hfph) * clen; lg_ret <= A_G4; st <= L_0; end
+            A_G3: begin                     // lin16(hfph) * clen, as (mantissa * clen) << shift
+                L3 <= lg_out;
+                gprod <= ((hfph[15:10] == 0) ? {1'b0, hfph[9:0]} : {1'b1, hfph[9:0]}) * clen;
+                gsh   <= (hfph[15:10] == 0) ? 6'd0 : hfph[15:10] - 6'd1;
+                st <= A_G3M;
+            end
+            A_G3M: begin lg_in <= {41'd0, gprod} << gsh; lg_ret <= A_G4; st <= L_0; end
             A_G4: begin L4 <= lg_out; lg_in <= csum; lg_ret <= A_G5; st <= L_0; end
             A_G5: begin
                 f_snr_h <= L1 - (nh >>> 10);
@@ -447,48 +540,54 @@ module s1_feat #(
             // ================================================ generic scan over [sj, sb)
             S_RUN: begin
                 sok <= 1'b1; sjd <= sj;
-                if (sok) begin
+                if (sok3) begin
                     case (sop)
-                        2'd0: if (!shave || rd16 > sbest) begin shave <= 1'b1; sbest <= rd16; sbi <= sjd; end
-                        2'd1: if (!shave || rd16 > sbest) begin shave <= 1'b1; sbest <= rd16; end
-                        2'd2: ssum <= ssum + lin16(rd16);
-                        default: if (rd16 <= skey) ssum <= ssum + 1;
+                        2'd0: if (!shave || d16 > sbest) begin shave <= 1'b1; sbest <= d16; sbi <= sjd3; end
+                        2'd1: if (!shave || d16 > sbest) begin shave <= 1'b1; sbest <= d16; end
+                        2'd2: ssum <= ssum + dlin;
+                        default: if (d16 <= skey) ssum <= ssum + 1;
                     endcase
                 end
                 if (sj + 1 == sb) st <= S_END;
                 sj <= sj + 1;
             end
-            S_END: begin
+            S_END: begin                    // drain: data L-2, L-1, L (ed = 0, 1, 2)
                 sok <= 1'b0;
-                case (sop)
-                    2'd0: if (!shave || rd16 > sbest) begin sbest <= rd16; sbi <= sjd; end
-                    2'd1: if (!shave || rd16 > sbest) sbest <= rd16;
-                    2'd2: ssum <= ssum + lin16(rd16);
-                    default: if (rd16 <= skey) ssum <= ssum + 1;
-                endcase
-                st <= sret;
+                if (ed == 2'd2 || sok3) begin
+                    case (sop)
+                        2'd0: if (!shave || d16 > sbest) begin shave <= 1'b1; sbest <= d16; sbi <= sjd3; end
+                        2'd1: if (!shave || d16 > sbest) begin shave <= 1'b1; sbest <= d16; end
+                        2'd2: ssum <= ssum + dlin;
+                        default: if (d16 <= skey) ssum <= ssum + 1;
+                    endcase
+                end
+                if (ed != 2'd2) ed <= ed + 2'd1;
+                else begin ed <= 2'd0; st <= sret; end
             end
 
             // ================================================ rise time, channel rch
             // (_rise_ms: 10-90 % rise of the leading excursion, in samples)
             R_INIT: begin
                 sring <= R_BB; sj <= w0; sok <= 1'b0; ramax <= 0; st <= R_P1;
+                w1m1 <= w1 - 1;
             end
             R_P1: begin                     // amax = max |s| over [w0, w1)
                 sok <= 1'b1; sjd <= sj;
-                if (sok && rabs > ramax) ramax <= rabs;
+                if (sok3 && dabs > ramax) ramax <= dabs;
                 if (sj + 1 == w1) st <= R_P1E;
                 sj <= sj + 1;
             end
-            R_P1E: begin
-                if (rabs > ramax) ramax <= rabs;
-                sj <= w0; sok <= 1'b0; st <= R_P2;
+            R_P1E: begin                    // drain (3 phases)
+                if ((ed == 2'd2 || sok3) && dabs > ramax) ramax <= dabs;
+                sok <= 1'b0;
+                if (ed != 2'd2) ed <= ed + 2'd1;
+                else begin ed <= 2'd0; sj <= w0; st <= R_P2; end
             end
             R_P2: begin                     // first j with 2|s| >= amax
                 sok <= 1'b1; sjd <= sj;
-                if (sok && (2 * rabs >= ramax || sjd == w1 - 1)) begin   // (bound: only if ring data changed)
-                    rfirst <= sjd; rsg <= (rbb > 0) ? 40'sd1 : (rbb < 0) ? -40'sd1 : 40'sd0;
-                    sok <= 1'b0; st <= R_P3S;
+                if (sok3 && (2 * dabs >= ramax || sjd3 == w1m1)) begin   // (bound: only if ring data changed)
+                    rfirst <= sjd3; rsg <= (dbb > 0) ? 40'sd1 : (dbb < 0) ? -40'sd1 : 40'sd0;
+                    sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= R_P3S;
                 end else sj <= sj + 1;
             end
             R_P3S: begin
@@ -497,15 +596,20 @@ module s1_feat #(
             end
             R_P3: begin                     // p = argmax of sg * s over [first, q1)
                 sok <= 1'b1; sjd <= sj;
-                if (sok && (!rhave || rsg * rbb > rbest)) begin
-                    rhave <= 1'b1; rbest <= rsg * rbb; rp <= sjd; rv <= rbb;
+                if (sok3 && (!rhave || drsb > rbest)) begin
+                    rhave <= 1'b1; rbest <= drsb; rp <= sjd3; rv <= dbb;
                 end
                 if (sj + 1 == rq1) st <= R_P3E;
                 sj <= sj + 1;
             end
             R_P3E: begin
-                if (!rhave || rsg * rbb > rbest) begin rp <= sjd; rv <= rbb; end
-                sok <= 1'b0; st <= R_P4S;
+                // drain (3 phases)
+                if ((ed == 2'd2 || sok3) && (!rhave || drsb > rbest)) begin
+                    rhave <= 1'b1; rbest <= drsb; rp <= sjd3; rv <= dbb;
+                end
+                sok <= 1'b0;
+                if (ed != 2'd2) ed <= ed + 2'd1;
+                else begin ed <= 2'd0; st <= R_P4S; end
             end
             R_P4S: begin
                 rsg2 <= (rv > 0) ? 40'sd1 : (rv < 0) ? -40'sd1 : 40'sd0;
@@ -515,35 +619,40 @@ module s1_feat #(
             end
             R_P4: begin                     // i10 = last j in [p0, p] with 10*sg2*s < |v|
                 sok <= 1'b1; sjd <= sj;
-                if (sok && 10 * (rsg2 * rbb) < rav) ri10 <= sjd - rp0;
+                if (sok3 && 10 * dsb2 < rav) ri10 <= sjd3 - rp0;
                 if (sj == rp) st <= R_P4E;
                 sj <= sj + 1;
             end
-            R_P4E: begin
-                if (10 * (rsg2 * rbb) < rav) ri10 <= sjd - rp0;
-                sok <= 1'b0; st <= R_P5S;
+            R_P4E: begin                    // drain (3 phases)
+                if ((ed == 2'd2 || sok3) && 10 * dsb2 < rav) ri10 <= sjd3 - rp0;
+                sok <= 1'b0;
+                if (ed != 2'd2) ed <= ed + 2'd1;
+                else begin ed <= 2'd0; st <= R_P5S; end
             end
             R_P5S: begin
                 sj <= rp0 + ri10; sok <= 1'b0; st <= R_P5;
+                rav9 <= 9 * rav;
             end
             R_P5: begin                     // i90 = first j >= p0 + i10 with 10*sg2*s >= 9|v|
                 sok <= 1'b1; sjd <= sj;
-                if (sok && (10 * (rsg2 * rbb) >= 9 * rav || sjd == rp)) begin   // always true at rp
-                    rr[rch] <= sjd - rp0 - ri10;
-                    sok <= 1'b0;
+                if (sok3 && (10 * dsb2 >= rav9 || sjd3 == rp)) begin   // always true at rp
+                    rr[rch] <= sjd3 - rp0 - ri10;
+                    sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0;
                     if (rch == 3) st <= R_SORT;
                     else begin rch <= rch + 1'b1; st <= R_INIT; end
                 end else sj <= sj + 1;
             end
-            R_SORT: begin : srt
-                reg [15:0] mn, mx, tot;
-                mn = rr[0]; mx = rr[0]; tot = 0;
-                for (q = 0; q < 4; q = q + 1) begin
-                    tot = tot + rr[q];
-                    if (rr[q] < mn) mn = rr[q];
-                    if (rr[q] > mx) mx = rr[q];
-                end
-                rise <= tot - mn - mx;
+            R_SORT: begin : srt             // sum of the two middle values = total - min - max
+                reg [15:0] n01, n23, x01, x23;
+                n01 = (rr[1] < rr[0]) ? rr[1] : rr[0];  n23 = (rr[3] < rr[2]) ? rr[3] : rr[2];
+                x01 = (rr[1] > rr[0]) ? rr[1] : rr[0];  x23 = (rr[3] > rr[2]) ? rr[3] : rr[2];
+                rmn  <= (n23 < n01) ? n23 : n01;
+                rmx  <= (x23 > x01) ? x23 : x01;
+                rtot <= (rr[0] + rr[1]) + (rr[2] + rr[3]);
+                st <= R_SORT2;
+            end
+            R_SORT2: begin
+                rise <= rtot - rmn - rmx;
                 st <= A_G;
             end
 

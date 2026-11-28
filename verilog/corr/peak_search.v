@@ -25,7 +25,8 @@
 //  processor (avoids a hardware divider). pk_val <= 0 or a low
 //  ratio flags an unreliable pair (e.g. dead microphone).
 //
-//  Cycles: (2(L+E) + 1) + (2L + 1) + 4  (L = 114, E = 16: 494;  L = 23, E = 16: 130)
+//  Cycles: (2(L+E) + 1) + (2L + 1) + 5  (L = 114, E = 16: 495;  L = 23, E = 16: 131)
+//  (v3, timing: the buffer data is registered once before the compares)
 // ============================================================
 module peak_search #(
     parameter N     = 2048,
@@ -81,14 +82,27 @@ module peak_search #(
     end
     reg d_in;
 
-    // the 6 pair values at lag d_m
+    // second stage: buffer data and lag info registered (e_*)
+    reg               e_v, e_pass2, e_first, e_in;
+    reg signed [8:0]  e_m;
+    reg [6*DW-1:0]    e_data;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) e_v <= 1'b0;
+        else        e_v <= d_v;
+    end
+    always @(posedge clk) begin
+        e_m <= d_m; e_pass2 <= d_pass2; e_first <= d_first; e_in <= d_in;
+        e_data <= {w0_rdata[2*DW-1:0], w1_rdata[2*DW-1:0], w2_rdata[2*DW-1:0]};
+    end
+
+    // the 6 pair values at lag e_m
     wire signed [DW-1:0] v [0:5];
-    assign v[0] = w0_rdata[2*DW-1:DW];
-    assign v[1] = w0_rdata[DW-1:0];
-    assign v[2] = w1_rdata[2*DW-1:DW];
-    assign v[3] = w1_rdata[DW-1:0];
-    assign v[4] = w2_rdata[2*DW-1:DW];
-    assign v[5] = w2_rdata[DW-1:0];
+    assign v[0] = e_data[6*DW-1:5*DW];
+    assign v[1] = e_data[5*DW-1:4*DW];
+    assign v[2] = e_data[4*DW-1:3*DW];
+    assign v[3] = e_data[3*DW-1:2*DW];
+    assign v[4] = e_data[2*DW-1:DW];
+    assign v[5] = e_data[DW-1:0];
 
     reg signed [DW-1:0] best [0:5];
     reg signed [8:0]    blag [0:5];
@@ -102,23 +116,23 @@ module peak_search #(
     integer j;
     always @(posedge clk) begin
         lw_we <= 1'b0;
-        if (d_v && !d_pass2) begin
+        if (e_v && !e_pass2) begin
             // pass 1: argmax (inside -L .. L), lag-window stream
             for (j = 0; j < 6; j = j + 1)
-                if (d_in && (d_first || v[j] > best[j])) begin
+                if (e_in && (e_first || v[j] > best[j])) begin
                     best[j] <= v[j];
-                    blag[j] <= d_m;
+                    blag[j] <= e_m;
                 end
             lw_we   <= 1'b1;
-            lw_idx  <= d_m + LE;
+            lw_idx  <= e_m + LE;
             lw_data <= {v[5], v[4], v[3], v[2], v[1], v[0]};
         end
-        if (d_v && d_pass2) begin
+        if (e_v && e_pass2) begin
             // pass 2: sidelobe max outside +/-2 of each peak
             for (j = 0; j < 6; j = j + 1) begin
-                if (d_first) side[j] <= {DW{1'b0}};
-                if ((d_m - blag[j] > 2) || (blag[j] - d_m > 2))
-                    if (d_first || absv(v[j]) > side[j])
+                if (e_first) side[j] <= {DW{1'b0}};
+                if ((e_m - blag[j] > 2) || (blag[j] - e_m > 2))
+                    if (e_first || absv(v[j]) > side[j])
                         side[j] <= absv(v[j]);
             end
         end
@@ -158,7 +172,7 @@ module peak_search #(
                     end else
                         m <= m + 9'sd1;
                 end
-                S_END: if (!d_v) begin
+                S_END: if (!d_v && !e_v) begin
                     ps_busy <= 1'b0;
                     ps_done <= 1'b1;
                     state   <= S_IDLE;
@@ -169,7 +183,7 @@ module peak_search #(
 
     // register results when pass 2 is complete
     always @(posedge clk)
-        if (state == S_END && !d_v)
+        if (state == S_END && !d_v && !e_v)
             for (j = 0; j < 6; j = j + 1) begin
                 pk_lag[j*8 +: 8]   <= blag[j][7:0];
                 pk_val[j*DW +: DW] <= best[j];

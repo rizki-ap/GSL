@@ -74,6 +74,35 @@ module s1fe_top #(
             end
         end
     endfunction
+    function [5:0] msb48;            // index of the highest set bit (0 for 0)
+        input [47:0] v;
+        integer i;
+        begin
+            msb48 = 0;
+            for (i = 0; i < 48; i = i + 1) if (v[i]) msb48 = i;
+        end
+    endfunction
+    function [15:0] f16p;            // f16(v) given p = msb48(v)
+        input [47:0] v;
+        input [5:0]  p;
+        reg [47:0] t;
+        begin
+            if (v < 48'd1024) f16p = v[15:0];
+            else begin
+                t = v >> (p - 10);
+                f16p = {p - 6'd9, t[9:0]};
+            end
+        end
+    endfunction
+    function [14:0] f15p;            // f16p(a)[14:0] of a 31-bit magnitude
+        input [30:0] a;
+        input [5:0]  p;
+        reg [15:0] t;
+        begin
+            t = f16p({17'd0, a}, p);
+            f15p = t[14:0];
+        end
+    endfunction
     function [15:0] sf16;            // signed: {sign, f16(|v|)[14:0]}
         input [30:0] v;
         reg [47:0] a; reg [15:0] t;
@@ -97,20 +126,30 @@ module s1fe_top #(
         .fr_ec(fr_ec), .fr_bb(fr_bb), .fr_raw(fr_raw), .fr_nt0(nt0), .fr_nt1(nt1),
         .fr_nt2(nt2), .fr_nt3(nt3), .fr_q(fr_q), .busy(stream_busy));
 
-    // aligned indices of this frame's values
-    wire [IW-1:0] a_hf  = fr_n - D_HF;
-    wire [IW-1:0] a_hf5 = fr_n - D_HF5;
-    wire [IW-1:0] a_lf5 = fr_n - D_LF5;
-    wire [IW-1:0] a_ec  = fr_n - D_EC;
-    wire [IW-1:0] a_bbq = fr_n - D_BBQ;
-    wire [IW-1:0] a_bbr = fr_n - D_BBR;
-    wire [IW-1:0] a_all = fr_n - D_MAX;
-    wire ok_hf  = fr_done && fr_n >= D_HF;
-    wire ok_hf5 = fr_done && fr_n >= D_HF5;
-    wire ok_lf5 = fr_done && fr_n >= D_LF5;
-    wire ok_ec  = fr_done && fr_n >= D_EC;
-    wire ok_bbq = fr_done && fr_n >= D_BBQ;
-    wire ok_bbr = fr_done && fr_n >= D_BBR;
+    // aligned indices of this frame's values, registered: the ring writes happen
+    // one cycle after fr_done (timing), and a_now / aq / the candidate trigger
+    // follow them, so nothing reads a ring entry before it is written
+    reg  [IW-1:0] a_hf, a_hf5, a_lf5, a_ec, a_bbq, a_bbr, a_all;
+    reg           ok_hf, ok_hf5, ok_lf5, ok_ec, ok_bbq, ok_bbr, ok_all;
+    always @(posedge clk) begin
+        a_hf  <= fr_n - D_HF;   a_hf5 <= fr_n - D_HF5; a_lf5 <= fr_n - D_LF5;
+        a_ec  <= fr_n - D_EC;   a_bbq <= fr_n - D_BBQ; a_bbr <= fr_n - D_BBR;
+        a_all <= fr_n - D_MAX;
+    end
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            ok_hf <= 1'b0; ok_hf5 <= 1'b0; ok_lf5 <= 1'b0; ok_ec <= 1'b0;
+            ok_bbq <= 1'b0; ok_bbr <= 1'b0; ok_all <= 1'b0;
+        end else begin
+            ok_hf  <= fr_done && fr_n >= D_HF;
+            ok_hf5 <= fr_done && fr_n >= D_HF5;
+            ok_lf5 <= fr_done && fr_n >= D_LF5;
+            ok_ec  <= fr_done && fr_n >= D_EC;
+            ok_bbq <= fr_done && fr_n >= D_BBQ;
+            ok_bbr <= fr_done && fr_n >= D_BBR;
+            ok_all <= fr_done && fr_n >= D_MAX;
+        end
+    end
     wire dec_hf5 = ok_hf5 && a_hf5[DEC_SH-1:0] == 0;
     wire dec_lf5 = ok_lf5 && a_lf5[DEC_SH-1:0] == 0;
     wire [IW-1:0] d_hf5 = a_hf5 >> DEC_SH;
@@ -127,38 +166,86 @@ module s1fe_top #(
     wire          c_rkind;
     wire [IW-1:0] t_qaddr;
 
-    s1_ram #(.AW(RB),    .DW(16)) r_hf  (.clk(clk), .we(ok_hf),  .waddr(a_hf[RB-1:0]),     .wdata(f16(fr_hf)),  .raddr(f_raddr[RB-1:0]),    .rdata(q_hf));
-    s1_ram #(.AW(RB),    .DW(16)) r_hf5 (.clk(clk), .we(ok_hf5), .waddr(a_hf5[RB-1:0]),    .wdata(f16(fr_hf5)), .raddr(f_raddr[RB-1:0]),    .rdata(q_hf5));
-    s1_ram #(.AW(RB),    .DW(16)) r_lf5 (.clk(clk), .we(ok_lf5), .waddr(a_lf5[RB-1:0]),    .wdata(f16(fr_lf5)), .raddr(f_raddr[RB-1:0]),    .rdata(q_lf5));
-    s1_ram #(.AW(RB_EC), .DW(16)) r_ec  (.clk(clk), .we(ok_ec),  .waddr(a_ec[RB_EC-1:0]),  .wdata(f16(fr_ec)),  .raddr(f_raddr[RB_EC-1:0]), .rdata(q_ec));
-    s1_ram #(.AW(RB),    .DW(64)) r_bb  (.clk(clk), .we(ok_bbr), .waddr(a_bbr[RB-1:0]),
-        .wdata({sf16(fr_raw[123:93]), sf16(fr_raw[92:62]), sf16(fr_raw[61:31]), sf16(fr_raw[30:0])}),
-        .raddr(f_raddr[RB-1:0]), .rdata(q_bb));
-    s1_ram #(.AW(RB_D),  .DW(16)) r_lfd (.clk(clk), .we(dec_lf5), .waddr(d_lf5[RB_D-1:0]), .wdata(f16(fr_lf5)), .raddr(f_raddr[RB_D-1:0]),  .rdata(q_lfd));
-    s1_ram #(.AW(RB_N),  .DW(16)) r_h5d (.clk(clk), .we(dec_hf5), .waddr(d_hf5[RB_N-1:0]), .wdata(f16(fr_hf5)), .raddr(c_raddr),           .rdata(q_hf5d));
-    s1_ram #(.AW(RB_N),  .DW(16)) r_l5d (.clk(clk), .we(dec_lf5), .waddr(d_lf5[RB_N-1:0]), .wdata(f16(fr_lf5)), .raddr(c_raddr),           .rdata(q_lf5d));
-    s1_ram #(.AW(RB_Q),  .DW(1))  r_q   (.clk(clk), .we(ok_bbq), .waddr(a_bbq[RB_Q-1:0]),  .wdata(fr_q),        .raddr(t_qaddr[RB_Q-1:0]),  .rdata(q_q));
+    // ring write data, in two stages (leading one, then shift): s1_stream sets
+    // fr_* one cycle before fr_done and holds them until the next frame, and the
+    // ring writes happen one cycle after fr_done. fr_raw is set early in the
+    // frame, so sf16 gets three stages (magnitude, leading one, shift).
+    reg [47:0] v_hf, v_hf5, v_lf5, v_ec;
+    reg [5:0]  p_hf, p_hf5, p_lf5, p_ec;
+    reg [15:0] w_hf, w_hf5, w_lf5, w_ec;
+    reg [63:0] w_bb;
+    reg [30:0] bb_a [0:3], bb_a2 [0:3];
+    reg [5:0]  bb_p [0:3];
+    reg [3:0]  bb_s, bb_s2;
+    integer bi;
+    always @(posedge clk) begin
+        v_hf  <= fr_hf;  p_hf  <= msb48(fr_hf);
+        v_hf5 <= fr_hf5; p_hf5 <= msb48(fr_hf5);
+        v_lf5 <= fr_lf5; p_lf5 <= msb48(fr_lf5);
+        v_ec  <= fr_ec;  p_ec  <= msb48(fr_ec);
+        w_hf  <= f16p(v_hf,  p_hf);
+        w_hf5 <= f16p(v_hf5, p_hf5);
+        w_lf5 <= f16p(v_lf5, p_lf5);
+        w_ec  <= f16p(v_ec,  p_ec);
+        for (bi = 0; bi < 4; bi = bi + 1) begin
+            bb_s[bi]  <= fr_raw[bi*31 + 30];
+            bb_a[bi]  <= fr_raw[bi*31 + 30] ? -fr_raw[bi*31 +: 31] : fr_raw[bi*31 +: 31];
+            bb_s2[bi] <= bb_s[bi];
+            bb_a2[bi] <= bb_a[bi];
+            bb_p[bi]  <= msb48({17'd0, bb_a[bi]});
+        end
+        w_bb  <= {bb_s2[3], f15p(bb_a2[3], bb_p[3]), bb_s2[2], f15p(bb_a2[2], bb_p[2]),
+                  bb_s2[1], f15p(bb_a2[1], bb_p[1]), bb_s2[0], f15p(bb_a2[0], bb_p[0])};
+    end
 
+    s1_ram #(.AW(RB),    .DW(16)) r_hf  (.clk(clk), .we(ok_hf),  .waddr(a_hf[RB-1:0]),     .wdata(w_hf),  .raddr(f_raddr[RB-1:0]),    .rdata(q_hf));
+    s1_ram #(.AW(RB),    .DW(16)) r_hf5 (.clk(clk), .we(ok_hf5), .waddr(a_hf5[RB-1:0]),    .wdata(w_hf5), .raddr(f_raddr[RB-1:0]),    .rdata(q_hf5));
+    s1_ram #(.AW(RB),    .DW(16)) r_lf5 (.clk(clk), .we(ok_lf5), .waddr(a_lf5[RB-1:0]),    .wdata(w_lf5), .raddr(f_raddr[RB-1:0]),    .rdata(q_lf5));
+    s1_ram #(.AW(RB_EC), .DW(16)) r_ec  (.clk(clk), .we(ok_ec),  .waddr(a_ec[RB_EC-1:0]),  .wdata(w_ec),  .raddr(f_raddr[RB_EC-1:0]), .rdata(q_ec));
+    s1_ram #(.AW(RB),    .DW(64)) r_bb  (.clk(clk), .we(ok_bbr), .waddr(a_bbr[RB-1:0]),
+        .wdata(w_bb),
+        .raddr(f_raddr[RB-1:0]), .rdata(q_bb));
+    s1_ram #(.AW(RB_D),  .DW(16)) r_lfd (.clk(clk), .we(dec_lf5), .waddr(d_lf5[RB_D-1:0]), .wdata(w_lf5), .raddr(f_raddr[RB_D-1:0]),  .rdata(q_lfd));
+    s1_ram #(.AW(RB_N),  .DW(16)) r_h5d (.clk(clk), .we(dec_hf5), .waddr(d_hf5[RB_N-1:0]), .wdata(w_hf5), .raddr(c_raddr),           .rdata(q_hf5d));
+    s1_ram #(.AW(RB_N),  .DW(16)) r_l5d (.clk(clk), .we(dec_lf5), .waddr(d_lf5[RB_N-1:0]), .wdata(w_lf5), .raddr(c_raddr),           .rdata(q_lf5d));
+    s1_ram #(.AW(RB_Q),  .DW(1))  r_q   (.clk(clk), .we(ok_bbq), .waddr(a_bbq[RB_Q-1:0]),  .wdata(fr_q),  .raddr(t_qaddr[RB_Q-1:0]),  .rdata(q_q));
+
+    // ring read data: the ring-select mux output is registered, so s1_feat and
+    // s1_cand get their data two cycles after the address (timing: RAM output +
+    // depth mux + ring-select mux + feature logic did not fit one 10 ns cycle)
     always @(posedge clk) f_rsel_d <= f_rsel;
     reg [63:0] f_rdata;
-    always @* begin
+    always @(posedge clk) begin
         case (f_rsel_d)
-            3'd0: f_rdata = {48'd0, q_hf};
-            3'd1: f_rdata = {48'd0, q_hf5};
-            3'd2: f_rdata = {48'd0, q_lf5};
-            3'd3: f_rdata = {48'd0, q_ec};
-            3'd4: f_rdata = q_bb;
-            default: f_rdata = {48'd0, q_lfd};
+            3'd0: f_rdata <= {48'd0, q_hf};
+            3'd1: f_rdata <= {48'd0, q_hf5};
+            3'd2: f_rdata <= {48'd0, q_lf5};
+            3'd3: f_rdata <= {48'd0, q_ec};
+            3'd4: f_rdata <= q_bb;
+            default: f_rdata <= {48'd0, q_lfd};
         endcase
     end
     reg c_rkind_d;
-    always @(posedge clk) c_rkind_d <= c_rkind;
-    wire [15:0] c_rdata = c_rkind_d ? q_lf5d : q_hf5d;
+    reg [15:0] c_rdata;
+    always @(posedge clk) begin
+        c_rkind_d <= c_rkind;
+        c_rdata   <= c_rkind_d ? q_lf5d : q_hf5d;
+    end
 
     // ---------------------------------------------------------- candidates
     // block trigger: frames with (n - D_MAX) a multiple of DEC and T a multiple of B_CAND
-    wire [IW-1:0] Tcnt = (a_all >> DEC_SH) + 1;
-    wire trig = fr_done && fr_n >= D_MAX && a_all[DEC_SH-1:0] == 0 && Tcnt[5:0] == 0;
+    // (registered, timing: s1_cand starts one cycle after fr_done; the noise
+    //  trackers nt* it snapshots are held until the next frame)
+    wire [IW-1:0] Tcnt_c = (a_all >> DEC_SH) + 1;
+    reg  [IW-1:0] Tcnt;
+    reg           trig;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin trig <= 1'b0; Tcnt <= 0; end
+        else begin
+            trig <= ok_all && a_all[DEC_SH-1:0] == 0 && Tcnt_c[5:0] == 0;
+            Tcnt <= Tcnt_c;
+        end
+    end
 
     wire              c_valid, c_kind;
     wire [IW-1:0]     c_idx;
@@ -193,7 +280,7 @@ module s1fe_top #(
     reg          a_ok;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin a_now <= 0; a_ok <= 1'b0; end
-        else if (fr_done && fr_n >= D_MAX) begin a_now <= a_all; a_ok <= 1'b1; end
+        else if (ok_all) begin a_now <= a_all; a_ok <= 1'b1; end
     end
 
     wire tl_go;

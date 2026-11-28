@@ -41,6 +41,9 @@
 //  DSP use: S1 2 x "sum of two 18x18", S4 1 x "sum of two",
 //           S6 2 x 18x18, XCORR S2 2 x 37x17 (2 DSP each) -> 8 Cyclone V DSP blocks.
 // ============================================================
+// Quartus: keep the delay registers as registers (an M10K shift register
+// absorbs x3 and puts rnd_sh in front of the RAM input, too slow at 100 MHz)
+(* altera_attribute = "-name AUTO_SHIFT_REGISTER_RECOGNITION OFF" *)
 module xspec_unit #(
     parameter DW       = 18,
     parameter TAGW     = 14,
@@ -141,20 +144,26 @@ module xspec_unit #(
             else                rnd_sh = t[DW-1:0];
         end
     endfunction
+    // S2b: P registered once more (the 37x17 product spans two DSP blocks plus
+    // an adder; rounding and clamping get a cycle of their own)
+    reg signed [PW-1:0] x2b_re, x2b_im;
+    reg [5:0]           x2b_sh;
+    always @(posedge clk) begin
+        x2b_re <= x2_re; x2b_im <= x2_im; x2b_sh <= x2_sh;
+    end
     reg signed [DW-1:0] x3_re, x3_im;
     reg [PW-2:0]        x3_mor;
     always @(posedge clk) begin
-        x3_re  <= rnd_sh(x2_re, x2_sh);
-        x3_im  <= rnd_sh(x2_im, x2_sh);
-        x3_mor <= magp(x2_re) | magp(x2_im);
+        x3_re  <= rnd_sh(x2b_re, x2b_sh);
+        x3_im  <= rnd_sh(x2b_im, x2b_sh);
+        x3_mor <= magp(x2b_re) | magp(x2b_im);
     end
-    // S4..S6 delay (to the PHAT latency)
-    reg signed [DW-1:0] xd_re [0:2], xd_im [0:2];
-    reg [PW-2:0]        xd_mor [0:2];
+    // S5..S6 delay (to the PHAT latency; S2b took one stage)
+    reg signed [DW-1:0] xd_re [0:1], xd_im [0:1];
+    reg [PW-2:0]        xd_mor [0:1];
     always @(posedge clk) begin
         xd_re[0] <= x3_re;  xd_im[0] <= x3_im;  xd_mor[0] <= x3_mor;
         xd_re[1] <= xd_re[0]; xd_im[1] <= xd_im[0]; xd_mor[1] <= xd_mor[0];
-        xd_re[2] <= xd_re[1]; xd_im[2] <= xd_im[1]; xd_mor[2] <= xd_mor[1];
     end
     reg [PW-2:0] o_mor;
     assign out_mor = o_mor;
@@ -264,12 +273,12 @@ module xspec_unit #(
 
     always @(posedge clk) begin
         if (mode) begin
-            g_re <= xd_re[2];
-            g_im <= xd_im[2];
+            g_re <= xd_re[1];
+            g_im <= xd_im[1];
         end else begin
             g_re <= s6_zero ? {DW{1'b0}} : rnd_clamp(s6_pr, 18 + s6_e17);
             g_im <= s6_zero ? {DW{1'b0}} : rnd_clamp(s6_pi, 18 + s6_e17);
         end
-        o_mor <= xd_mor[2];
+        o_mor <= xd_mor[1];
     end
 endmodule

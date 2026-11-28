@@ -32,9 +32,13 @@
 //  (31 bit each) in one 310-bit row; a Hilbert (band, channel) keeps 2 chains
 //  x 5 levels in a 620-bit row. Chain A's input u[n-1] is chain B's level-0 h1.
 //
-//  Timing: one 32x32 multiplier (single-cycle, registered accumulator),
-//  about 600 cycles per frame (FRAME_DIV >= 700). The square root runs in
-//  parallel (2 bits per cycle).
+//  Timing (v3): one 32x32 multiplier, pipelined (operands, product and
+//  result each registered), with the 4 channels of a band / envelope
+//  interleaved so that a channel's dependent steps are 4 cycles apart.
+//  Per band: load 4 rows, 4 sections x 3 products x 4 channels, store;
+//  per envelope: load, 2 chains x 4 allpass x 4 channels, Q^2 and I^2 x 4,
+//  store. Four square-root units (one per channel, 1 bit per cycle) run in
+//  parallel. About 440 cycles per frame.
 // ============================================================
 module s1_stream #(
     parameter integer IW = 40
@@ -105,13 +109,12 @@ module s1_stream #(
     endfunction
 
     // ---------------------------------------------------------- state memories
-    reg [309:0] bqrow  [0:15];      // band*4 + ch
-    reg [619:0] hilrow [0:11];      // env*4 + ch (env 0 hf, 1 mb, 2 tail)
+    // MLAB memories, one row per (band, channel) / (envelope, channel), read and
+    // written one row per cycle. Zeroed by the sequencer after reset (S_CLR), so
+    // no power-up content is needed.
+    (* ramstyle = "MLAB, no_rw_check" *) reg [309:0] bqrow  [0:15];      // band*4 + ch
+    (* ramstyle = "MLAB, no_rw_check" *) reg [619:0] hilrow [0:11];      // env*4 + ch (env 0 hf, 1 mb, 2 tail)
     integer ii;
-    initial begin
-        for (ii = 0; ii < 16; ii = ii + 1) bqrow[ii]  = 310'd0;
-        for (ii = 0; ii < 12; ii = ii + 1) hilrow[ii] = 620'd0;
-    end
 
     // moving-sum histories (zero at power-up)
     reg [33:0] h_hf  [0:W_HF-1];
@@ -126,31 +129,32 @@ module s1_stream #(
     end
 
     // ---------------------------------------------------------- FSM states
-    localparam S_IDLE = 6'd0,  S_BQR  = 6'd1,  S_BQL  = 6'd2,  S_BQM  = 6'd3,  S_BQY  = 6'd4,
-               S_BQW  = 6'd5,  S_HIR  = 6'd6,  S_HIL  = 6'd7,  S_HIM  = 6'd8,  S_HIY  = 6'd9,
-               S_HIS1 = 6'd10, S_HIS2 = 6'd11, S_HIS3 = 6'd23, S_HIW  = 6'd12, S_SQW  = 6'd13, S_MA0  = 6'd14,
-               S_MA1  = 6'd15, S_MA2  = 6'd16, S_TR0  = 6'd17, S_TR1  = 6'd18, S_TR2  = 6'd19,
-               S_TR3  = 6'd20, S_Q    = 6'd21, S_OUT  = 6'd22;
+    localparam S_IDLE = 5'd0,  S_BL  = 5'd1,  S_BQ  = 5'd2,  S_BD  = 5'd3,  S_BS  = 5'd4,
+               S_HL   = 5'd5,  S_HA  = 5'd6,  S_HQ  = 5'd7,  S_HD  = 5'd8,  S_HS  = 5'd9,
+               S_SQW  = 5'd10, S_MA0 = 5'd11, S_MA1 = 5'd12, S_MA2 = 5'd13, S_TR0 = 5'd14,
+               S_TR1  = 5'd15, S_TR2 = 5'd16, S_TR3 = 5'd17, S_Q   = 5'd18, S_OUT = 5'd19,
+               S_CLR  = 5'd20;
 
     // ---------------------------------------------------------- datapath regs
     reg signed [23:0] xin [0:3];
-    reg [309:0] wb;                 // working biquad row
-    reg [619:0] wh;                 // working Hilbert row
+    reg [619:0] W [0:3];            // working rows, one per channel (biquad: [309:0])
     reg signed [30:0] bo [0:11];    // band outputs hf/mb/tail per channel: env*4+ch
-    reg signed [63:0] acc;
-    reg signed [31:0] u;            // current section input
-    reg signed [31:0] yi;           // chain A output (I)
+    reg signed [63:0] acc [0:3];    // per-channel accumulator
+    reg signed [31:0] u  [0:3];     // per-channel section output (next section input)
+    reg signed [31:0] yi [0:3];     // per-channel chain A output (I)
     reg [33:0] env [0:2];
 
     reg  [IW-1:0] n;
-    reg  [1:0]  b, c, s;            // band / env, channel, section
+    reg  [1:0]  b;                  // band / env
+    reg  [1:0]  c, s, m, lc, dcnt;  // issue: channel, section, MAC step (0 a1, 1 a2, 2 g); load/store; drain
     reg         chn;                // Hilbert chain (0 A, 1 B)
-    reg  [1:0]  m;                  // MAC step within a section
-    reg  [5:0]  st;
-
-    // multiplier operands
-    reg  signed [31:0] ma, mb;
-    wire signed [63:0] prod = ma * mb;
+    reg         sqp, hq_go;         // S_HQ: 0 Q^2, 1 I^2; sqrt units checked idle
+    reg  [4:0]  st;
+    reg  [3:0]  clr;                // S_CLR: row being zeroed
+    reg         xp_v;               // a frame arrived during S_CLR (taken in S_IDLE)
+    reg  [95:0] xp_d;
+    wire        x_take = x_valid || xp_v;
+    wire [95:0] x_in   = xp_v ? xp_d : x_data;
 
     // row field access
     function signed [30:0] fld;
@@ -159,47 +163,138 @@ module s1_stream #(
         fld = row[k*31 +: 31];
     endfunction
 
-    // sqrt unit: 2 bits per cycle
-    reg        sq_busy;
-    reg [63:0] sq_v, sq_res, sq_bit;
-    reg [1:0]  sq_e;                // envelope the result belongs to
-    reg [63:0] sq_in;
-    reg        sq_start;
-    reg [1:0]  sq_start_e;
-    reg [63:0] r1, v1, b1, r2, v2, b2;
+    // ---------------------------------------------------------- pipelined MAC
+    // The 4 channels go through one 32x32 multiplier in turn, so a channel's
+    // next dependent step is issued 4 cycles after the previous one and the
+    // pipeline latency is hidden:
+    //   issue (stage 0): operands from the working row, registered
+    //   stage 1:        product (registered)
+    //   stage 2:        accumulate / round / saturate / history update
+    // Biquad section: a1*y1, a2*y2 first (they do not need the section input),
+    // then g*(w - x2); acc starts at 2^28 (the rounding constant), so
+    //   y = sat30(acc >>> 29) = sat30((g(w - x2) - a1 y1 - a2 y2 + 2^28) >>> 29).
+    // Allpass: y = sat30((c(w + y2) + 2^28 - x2 * 2^29) >>> 29), which equals
+    //   sat30(((c(w + y2) + 2^28) >>> 29) - x2) exactly (no overflow).
+    localparam [2:0] K_P1 = 3'd0, K_P2 = 3'd1, K_P0 = 3'd2, K_AP = 3'd3, K_SQQ = 3'd4, K_SQI = 3'd5;
+
+    // issue-stage operation (from the sequencer)
+    reg        iv;
+    reg [2:0]  ik;
     always @* begin
-        // iteration 1
-        if (sq_v >= sq_res + sq_bit) begin v1 = sq_v - (sq_res + sq_bit); r1 = (sq_res >> 1) + sq_bit; end
-        else begin v1 = sq_v; r1 = sq_res >> 1; end
-        b1 = sq_bit >> 2;
-        // iteration 2
-        if (b1 != 0 && v1 >= r1 + b1) begin v2 = v1 - (r1 + b1); r2 = (r1 >> 1) + b1; end
-        else if (b1 != 0) begin v2 = v1; r2 = r1 >> 1; end
-        else begin v2 = v1; r2 = r1; end
-        b2 = b1 >> 2;
+        iv = 1'b0; ik = K_P1;
+        case (st)
+            S_BQ: begin iv = 1'b1; ik = (m == 2'd0) ? K_P1 : (m == 2'd1) ? K_P2 : K_P0; end
+            S_HA: begin iv = 1'b1; ik = K_AP; end
+            S_HQ: begin iv = hq_go; ik = sqp ? K_SQI : K_SQQ; end
+            default: ;
+        endcase
     end
-    reg        sq_done;
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            sq_busy <= 1'b0; sq_done <= 1'b0;
-        end else begin
-            sq_done <= 1'b0;
-            if (sq_start) begin
-                sq_busy <= 1'b1; sq_v <= sq_in; sq_res <= 64'd0; sq_bit <= 64'd1 << 62; sq_e <= sq_start_e;
-            end else if (sq_busy) begin
-                sq_v <= v2; sq_res <= r2; sq_bit <= b2;
-                if (b1 == 0 || b2 == 0) begin
-                    sq_busy <= 1'b0; sq_done <= 1'b1;
-                end
+
+    wire [619:0]       Wi    = W[c];
+    wire [4:0]         lvi   = chn * 5 + s;                       // allpass level
+    wire [5:0]         bq_ci = (b*4 + s)*3;
+    // section input w: first section from the band / chain input, else the previous output
+    reg  signed [31:0] w_in;
+    always @* begin
+        if (s != 2'd0)          w_in = u[c];
+        else if (st == S_BQ)    w_in = {{3{xin[c][23]}}, xin[c], 5'd0};
+        else if (chn == 1'b0)   w_in = {Wi[(5*2)*31 + 30], fld(Wi, 5*2)};     // chain A: band sample n-1
+        else                    w_in = {bo[b*4 + c][30], bo[b*4 + c]};       // chain B: band sample n
+    end
+    reg  signed [31:0] oa, ob;
+    always @* begin
+        case (ik)
+            K_P1:    begin oa = bqc[bq_ci + 1]; ob = fld(Wi, (s+1)*2);     end
+            K_P2:    begin oa = bqc[bq_ci + 2]; ob = fld(Wi, (s+1)*2 + 1); end
+            K_P0:    begin oa = bqc[bq_ci];     ob = w_in - fld(Wi, s*2 + 1); end
+            K_AP:    begin oa = apc[chn*4 + s]; ob = w_in + fld(Wi, (lvi+1)*2 + 1); end
+            K_SQQ:   begin oa = u[c];  ob = u[c];  end
+            default: begin oa = yi[c]; ob = yi[c]; end
+        endcase
+    end
+
+    // stage 1
+    reg               v1;
+    reg [2:0]         k1;
+    reg [1:0]         c1, s1;
+    reg               h1;
+    reg signed [31:0] ma1, mb1, w1;
+    reg signed [30:0] x2_1;
+    // stage 2: one-hot history write enables per (row, level), decoded in stage 1:
+    // A = shift in the section input w at level L, B = shift in the output y at L + 1
+    reg  [39:0]       weA2, weB2;
+    reg  [39:0]       weA1n, weB1n;
+    integer wr, wl;
+    always @* begin : wedec
+        reg [3:0] lev; reg wr1;
+        lev = (k1 == K_AP) ? h1 * 5 + s1 : {2'b00, s1};
+        wr1 = v1 && (k1 == K_P0 || k1 == K_AP);
+        for (wr = 0; wr < 4; wr = wr + 1)
+            for (wl = 0; wl < 10; wl = wl + 1) begin
+                weA1n[wr*10 + wl] = wr1 && (c1 == wr) && (lev == wl);
+                weB1n[wr*10 + wl] = wr1 && (c1 == wr) && (s1 == 2'd3) && (lev + 4'd1 == wl);
             end
-        end
     end
-    // result: sq_res after the last step (registered); consumed on sq_done
+    reg               v2;
+    reg [2:0]         k2;
+    reg [1:0]         c2, s2;
+    reg               h2;
+    reg signed [31:0] w2;
+    reg signed [63:0] p2, kx2;      // product; x2 * 2^29 - 2^28 (allpass)
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin v1 <= 1'b0; v2 <= 1'b0; end
+        else begin v1 <= iv; v2 <= v1; end
+    end
     always @(posedge clk) begin
-        if (st == S_IDLE && x_valid) begin
+        k1 <= ik; c1 <= c; s1 <= s; h1 <= chn; ma1 <= oa; mb1 <= ob; w1 <= w_in;
+        x2_1 <= fld(Wi, lvi*2 + 1);
+        k2 <= k1; c2 <= c1; s2 <= s1; h2 <= h1; w2 <= w1;
+        weA2 <= weA1n; weB2 <= weB1n;
+        p2  <= ma1 * mb1;
+        kx2 <= ({{33{x2_1[30]}}, x2_1} <<< 29) - 64'sd268435456;
+    end
+
+    // stage-2 results
+    wire signed [63:0] t_bq = acc[c2] + p2;
+    wire signed [63:0] t_ap = p2 - kx2;
+    wire signed [31:0] y2 = sat30((k2 == K_AP ? t_ap : t_bq) >>> 29);
+
+    // ---------------------------------------------------------- square roots
+    // one unit per channel, 1 result bit per cycle (s1_sqrt, 32 cycles); a unit
+    // is idle again long before its channel's next envelope.
+    reg  [3:0]  sq_st;              // start pulses
+    reg  [63:0] sq_in [0:3];
+    wire [3:0]  sq_busy, sq_done;
+    wire [33:0] sq_res [0:3];
+    wire [1:0]  sq_e [0:3];
+    genvar gi;
+    generate for (gi = 0; gi < 4; gi = gi + 1) begin : g_sq
+        s1_sqrt u_sq (.clk(clk), .rst_n(rst_n), .start(sq_st[gi]), .din(sq_in[gi]), .tag(b),
+                      .busy(sq_busy[gi]), .done(sq_done[gi]), .res(sq_res[gi]), .tag_o(sq_e[gi]));
+    end endgenerate
+    // results registered once before the sums (timing)
+    reg  [3:0]  sq_dq;
+    reg  [33:0] sq_rq [0:3];
+    reg  [1:0]  sq_eq [0:3];
+    integer qi;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) sq_dq <= 4'd0;
+        else        sq_dq <= sq_done;
+    end
+    always @(posedge clk)
+        for (qi = 0; qi < 4; qi = qi + 1) begin sq_rq[qi] <= sq_res[qi]; sq_eq[qi] <= sq_e[qi]; end
+    wire sq_idle = !(|sq_busy) && !(|sq_st) && !(|sq_done) && !(|sq_dq);
+    // envelope sums (order-independent): every finishing unit is added
+    integer ei;
+    always @(posedge clk) begin
+        if (st == S_IDLE && x_take) begin
             env[0] <= 0; env[1] <= 0; env[2] <= 0;
-        end else if (sq_done) begin
-            env[sq_e] <= env[sq_e] + sq_res[33:0];
+        end else begin
+            for (ei = 0; ei < 3; ei = ei + 1)
+                env[ei] <= env[ei] + ((sq_dq[0] && sq_eq[0] == ei) ? sq_rq[0] : 34'd0)
+                                   + ((sq_dq[1] && sq_eq[1] == ei) ? sq_rq[1] : 34'd0)
+                                   + ((sq_dq[2] && sq_eq[2] == ei) ? sq_rq[2] : 34'd0)
+                                   + ((sq_dq[3] && sq_eq[3] == ei) ? sq_rq[3] : 34'd0);
         end
     end
 
@@ -220,137 +315,157 @@ module s1_stream #(
     reg [9:0]  lq;
     reg [1:0]  ti;
 
+    // row memory read data / load control (used by stage 2 below)
+    reg  [309:0] bq_rd;
+    reg  [619:0] hl_rd;
+    reg          ld_b, ld_h;
+    reg  [1:0]   ld_c;
 
-
-    // section operand selection (biquad): level s input history and level s+1 output history
-    wire signed [30:0] bq_x2 = fld(wb, s*2 + 1);
-    wire signed [30:0] bq_y1 = fld(wb, (s+1)*2);
-    wire signed [30:0] bq_y2 = fld(wb, (s+1)*2 + 1);
-    wire [5:0]         bq_ci = (b*4 + s)*3;
-    // allpass: chain chn level s input h2, level s+1 output h2
-    wire signed [30:0] ap_x2 = fld(wh, (chn*5 + s)*2 + 1);
-    wire signed [30:0] ap_y2 = fld(wh, (chn*5 + s + 1)*2 + 1);
-
-    wire signed [63:0] acc_r = (acc + 64'sd268435456) >>> 29;
-
-    always @* begin
-        ma = 32'sd0; mb = 32'sd0;
-        case (st)
-            S_BQM: case (m)
-                2'd0: begin ma = bqc[bq_ci];     mb = u - bq_x2; end
-                2'd1: begin ma = bqc[bq_ci + 1]; mb = bq_y1;     end
-                default: begin ma = bqc[bq_ci + 2]; mb = bq_y2;  end
+    // ---------------------------------------------------------- stage 2 (MAC results)
+    always @(posedge clk) begin
+        sq_st <= 4'd0;
+        if (v2) begin
+            case (k2)
+                K_P1: acc[c2] <= 64'sd268435456 - p2;
+                K_P2: acc[c2] <= acc[c2] - p2;
+                K_P0: begin                 // (history shifts: weA2 / weB2 below)
+                    u[c2] <= y2;
+                    if (s2 == 2'd3) begin
+                        if (b == 2'd0) fr_raw[(3-c2)*31 +: 31] <= y2[30:0];
+                        else           bo[(b-1)*4 + c2] <= y2[30:0];
+                    end
+                end
+                K_AP: begin
+                    u[c2] <= y2;
+                    if (s2 == 2'd3 && h2 == 1'b0) yi[c2] <= y2;
+                end
+                K_SQQ: acc[c2] <= p2;                                       // Q^2
+                default: begin                                              // + I^2 -> sqrt
+                    sq_in[c2] <= acc[c2] + p2;
+                    sq_st[c2] <= 1'b1;
+                end
             endcase
-            S_HIM:  begin ma = apc[chn*4 + s]; mb = u + ap_y2; end
-            S_HIS2: begin ma = u;  mb = u;  end
-            S_HIS3: begin ma = yi; mb = yi; end
-            default: ;
-        endcase
+        end
+        // history shifts: level l gets h2 <= h1, h1 <= w (A) or y (B)
+        for (wr = 0; wr < 4; wr = wr + 1)
+            for (wl = 0; wl < 10; wl = wl + 1) begin
+                if (weA2[wr*10 + wl]) begin
+                    W[wr][(wl*2 + 1)*31 +: 31] <= W[wr][(wl*2)*31 +: 31];
+                    W[wr][(wl*2)*31 +: 31]     <= w2[30:0];
+                end
+                if (weB2[wr*10 + wl]) begin
+                    W[wr][(wl*2 + 1)*31 +: 31] <= W[wr][(wl*2)*31 +: 31];
+                    W[wr][(wl*2)*31 +: 31]     <= y2[30:0];
+                end
+            end
+        // row load (data one cycle after the address)
+        if (ld_b) W[ld_c] <= {310'd0, bq_rd};
+        if (ld_h) W[ld_c] <= hl_rd;
     end
 
+    // ---------------------------------------------------------- row memories
+    wire [3:0]   row_a = b*4 + lc;
+    wire         bq_we = (st == S_CLR) || (st == S_BS);
+    wire         hl_we = (st == S_CLR && clr < 4'd12) || (st == S_HS);
+    wire [3:0]   wr_a  = (st == S_CLR) ? clr : row_a;
+    always @(posedge clk) begin
+        if (bq_we) bqrow[wr_a]  <= (st == S_CLR) ? 310'd0 : W[lc][309:0];
+        if (hl_we) hilrow[wr_a] <= (st == S_CLR) ? 620'd0 : W[lc];
+        bq_rd <= bqrow[row_a];
+        hl_rd <= hilrow[row_a];
+        ld_b  <= (st == S_BL);
+        ld_h  <= (st == S_HL);
+        ld_c  <= lc;
+    end
+
+    // ---------------------------------------------------------- sequencer
     integer k;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            st <= S_IDLE; n <= 0; fr_done <= 1'b0; busy <= 1'b0; sq_start <= 1'b0;
+            st <= S_CLR; clr <= 4'd0; xp_v <= 1'b0; n <= 0; fr_done <= 1'b0; busy <= 1'b0;
+            b <= 0; c <= 0; s <= 0; m <= 0; lc <= 0; dcnt <= 0; chn <= 1'b0; sqp <= 1'b0; hq_go <= 1'b0;
             s_hf <= 0; s_hf5 <= 0; s_lf5 <= 0; s_ec <= 0; s_bb <= 0;
             k_hf <= 0; k5 <= 0; k_ec <= W5 - W1; k10 <= 0;
             nt[0] <= 0; nt[1] <= 0; nt[2] <= 0; nt[3] <= 0;
         end else begin
             fr_done  <= 1'b0;
-            sq_start <= 1'b0;
             case (st)
-            S_IDLE: if (x_valid) begin
-                xin[0] <= x_data[95:72]; xin[1] <= x_data[71:48];
-                xin[2] <= x_data[47:24]; xin[3] <= x_data[23:0];
-                b <= 0; c <= 0; busy <= 1'b1;
-                st <= S_BQR;
+            S_CLR: begin                    // zero the row memories after reset
+                if (x_valid) begin xp_v <= 1'b1; xp_d <= x_data; end
+                clr <= clr + 1'b1;
+                if (clr == 4'd15) st <= S_IDLE;
             end
-            // ---------------- band filters, one (band, channel) at a time
-            S_BQR: begin wb <= bqrow[b*4 + c]; st <= S_BQL; end
-            S_BQL: begin
-                u <= {{3{xin[c][23]}}, xin[c], 5'd0};
-                s <= 0; m <= 0; st <= S_BQM;
+            S_IDLE: if (x_take) begin
+                xin[0] <= x_in[95:72]; xin[1] <= x_in[71:48];
+                xin[2] <= x_in[47:24]; xin[3] <= x_in[23:0];
+                xp_v <= 1'b0;
+                b <= 0; lc <= 0; busy <= 1'b1;
+                st <= S_BL;
             end
-            S_BQM: begin
-                if (m == 0) acc <= prod; else acc <= acc - prod;
-                if (m == 2) st <= S_BQY;
-                m <= m + 1'b1;
+            // ---------------- band filters: 4 channels interleaved per band
+            S_BL: begin
+                lc <= lc + 1'b1;
+                if (lc == 2'd3) begin c <= 0; s <= 0; m <= 0; st <= S_BQ; end
             end
-            S_BQY: begin
-                // level s history shifts in u; next section input = y
-                wb[(s*2+1)*31 +: 31] <= wb[(s*2)*31 +: 31];
-                wb[(s*2)*31 +: 31]   <= u[30:0];
-                u <= sat30(acc_r);
-                m <= 0;
-                if (s == 3) st <= S_BQW;
-                else begin s <= s + 1'b1; st <= S_BQM; end
-            end
-            S_BQW: begin
-                // level 4 (final output) history; write the row back
-                bqrow[b*4 + c] <= {wb[278:248], u[30:0], wb[247:0]};
-                if (b == 0) fr_raw[(3-c)*31 +: 31] <= u[30:0];
-                else bo[(b-1)*4 + c] <= u[30:0];
-                if (c == 3) begin
-                    c <= 0;
-                    if (b == 3) begin b <= 0; st <= S_HIR; end
-                    else begin b <= b + 1'b1; st <= S_BQR; end
-                end else begin c <= c + 1'b1; st <= S_BQR; end
-            end
-            // ---------------- Hilbert envelopes, one (env, channel) at a time
-            S_HIR: begin wh <= hilrow[b*4 + c]; st <= S_HIL; end
-            S_HIL: begin
-                // chain A input = chain B level-0 h1 = band sample of the previous frame
-                u <= {{1{wh[(5*2)*31 + 30]}}, wh[(5*2)*31 +: 31]};
-                chn <= 1'b0; s <= 0; st <= S_HIM;
-            end
-            S_HIM: begin acc <= prod; st <= S_HIY; end
-            S_HIY: begin
-                wh[((chn*5 + s)*2 + 1)*31 +: 31] <= wh[((chn*5 + s)*2)*31 +: 31];
-                wh[((chn*5 + s)*2)*31 +: 31]     <= u[30:0];
-                u <= sat30(acc_r - ap_x2);
-                if (s == 3) begin
-                    // level 4 history of this chain gets the chain output next
-                    if (chn == 1'b0) begin
-                        chn <= 1'b1; s <= 0;
-                        st  <= S_HIS1;          // (A output saved in S_HIS1)
-                    end else begin
-                        st <= S_HIS2;
+            S_BQ: begin                     // section s, step m, channel c
+                c <= c + 1'b1;
+                if (c == 2'd3) begin
+                    m <= (m == 2'd2) ? 2'd0 : m + 1'b1;
+                    if (m == 2'd2) begin
+                        s <= s + 1'b1;
+                        if (s == 2'd3) begin dcnt <= 0; st <= S_BD; end
                     end
+                end
+            end
+            S_BD: begin                     // pipeline drain (2 cycles)
+                dcnt <= dcnt + 1'b1;
+                if (dcnt == 2'd1) begin lc <= 0; st <= S_BS; end
+            end
+            S_BS: begin
+                lc <= lc + 1'b1;
+                if (lc == 2'd3) begin
+                    if (b == 2'd3) begin b <= 0; st <= S_HL; end
+                    else begin b <= b + 1'b1; st <= S_BL; end
+                end
+            end
+            // ---------------- Hilbert envelopes: 4 channels interleaved per envelope
+            S_HL: begin
+                lc <= lc + 1'b1;
+                if (lc == 2'd3) begin c <= 0; s <= 0; chn <= 1'b0; st <= S_HA; end
+            end
+            S_HA: begin                     // chain chn, section s, channel c
+                c <= c + 1'b1;
+                if (c == 2'd3) begin
+                    s <= s + 1'b1;
+                    if (s == 2'd3) begin
+                        chn <= !chn;
+                        if (chn) begin c <= 0; sqp <= 1'b0; hq_go <= 1'b0; st <= S_HQ; end
+                    end
+                end
+            end
+            S_HQ: begin                     // Q^2 then I^2 per channel -> sqrt
+                if (!hq_go) begin
+                    if (sq_idle) hq_go <= 1'b1;
                 end else begin
-                    s <= s + 1'b1; st <= S_HIM;
+                    c <= c + 1'b1;
+                    if (c == 2'd3) begin
+                        sqp <= !sqp;
+                        if (sqp) begin hq_go <= 1'b0; dcnt <= 0; st <= S_HD; end
+                    end
                 end
             end
-            S_HIS1: begin
-                // u = chain A output: save it (I), store level-4 history, start chain B
-                wh[((0*5 + 4)*2 + 1)*31 +: 31] <= wh[((0*5 + 4)*2)*31 +: 31];
-                wh[((0*5 + 4)*2)*31 +: 31]     <= u[30:0];
-                yi <= u;
-                u  <= {bo[b*4 + c][30], bo[b*4 + c]};
-                st <= S_HIM;
+            S_HD: begin
+                dcnt <= dcnt + 1'b1;
+                if (dcnt == 2'd1) begin lc <= 0; st <= S_HS; end
             end
-            S_HIS2: begin
-                // u = chain B output (Q); level-4 history
-                wh[((1*5 + 4)*2 + 1)*31 +: 31] <= wh[((1*5 + 4)*2)*31 +: 31];
-                wh[((1*5 + 4)*2)*31 +: 31]     <= u[30:0];
-                acc <= prod;            // Q^2 (ma = mb = u)
-                st  <= S_HIS3;
-            end
-            S_HIS3: begin
-                acc <= acc + prod;      // + I^2 (ma = mb = yi)
-                st  <= S_HIW;
-            end
-            S_HIW: begin
-                if (!sq_busy && !sq_start) begin
-                    sq_in <= acc; sq_start_e <= b; sq_start <= 1'b1;
-                    hilrow[b*4 + c] <= wh;
-                    if (c == 3) begin
-                        c <= 0;
-                        if (b == 2) begin b <= 0; st <= S_SQW; end
-                        else begin b <= b + 1'b1; st <= S_HIR; end
-                    end else begin c <= c + 1'b1; st <= S_HIR; end
+            S_HS: begin
+                lc <= lc + 1'b1;
+                if (lc == 2'd3) begin
+                    if (b == 2'd2) begin b <= 0; st <= S_SQW; end
+                    else begin b <= b + 1'b1; st <= S_HL; end
                 end
             end
-            S_SQW: if (!sq_busy && !sq_start && !sq_done) begin
+            S_SQW: if (sq_idle) begin
                 st <= S_MA0;
             end
             // ---------------- moving sums
@@ -426,6 +541,44 @@ module s1_stream #(
             end
             default: st <= S_IDLE;
             endcase
+        end
+    end
+endmodule
+
+// ============================================================
+//  s1_sqrt: floor(sqrt(din)), one result bit per cycle (32 cycles).
+//  Classic digit-by-digit method; res and bit never overlap, so
+//  res + bit = res | bit and only the subtraction needs a carry chain.
+//  done pulses one cycle after the last step, with res and tag_o valid.
+// ============================================================
+module s1_sqrt (
+    input  wire        clk,
+    input  wire        rst_n,
+    input  wire        start,
+    input  wire [63:0] din,
+    input  wire [1:0]  tag,
+    output reg         busy,
+    output reg         done,
+    output wire [33:0] res,
+    output reg  [1:0]  tag_o
+);
+    reg [63:0] v, r, bt;
+    wire [63:0] t = r | bt;
+    wire [64:0] d = {1'b0, v} - {1'b0, t};
+    assign res = r[33:0];
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            busy <= 1'b0; done <= 1'b0;
+        end else begin
+            done <= 1'b0;
+            if (start) begin
+                busy <= 1'b1; v <= din; r <= 64'd0; bt <= 64'd1 << 62; tag_o <= tag;
+            end else if (busy) begin
+                if (!d[64]) begin v <= d[63:0]; r <= (r >> 1) | bt; end
+                else        r <= r >> 1;
+                bt <= bt >> 2;
+                if (bt[0]) begin busy <= 1'b0; done <= 1'b1; end
+            end
         end
     end
 endmodule
