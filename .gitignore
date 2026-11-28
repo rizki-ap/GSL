@@ -6,5 +6,5 @@ work/
 
 # Local-only device notes
 devices/Pilar
-
+sound/Cipatat*
 # FPGA simulation and Quartus outputs: see verilog/.gitignore
