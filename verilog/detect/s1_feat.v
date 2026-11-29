@@ -101,6 +101,10 @@ module s1_feat #(
 
     // at() working results
     reg [IW-1:0] pl0, a_, b_, ph, pl;
+    reg          pdup;                // F_POST -> F_POST1: duplicate of a recent event (timing)
+    reg          bgt;                 // A_A -> A_A1: b_ > hi1 (timing)
+    reg [IW-1:0] swlim;               // r_ph - T2 (F_SWON lower bound)
+    reg          eq_sw3, eq_pk3, eq_w13, eq_rp3;  // sjd3 == swlim / pk / w1m1 / rp, registered from sjd2 (timing)
     reg [15:0]   hfph, hf5max, lfpl, bg;
     reg [63:0]   csum;
     reg [11:0]   clen;
@@ -144,7 +148,9 @@ module s1_feat #(
     // median (radix select over the decimated lf5 entries [mj0, mj1))
     reg [IW-1:0] mj0, mj1;
     reg [IW-1:0] mk;              // rank wanted (0-based)
-    reg [12:0]   hist [0:255];
+    // histogram: MLAB, registered read; increments pipelined (read in the third
+    // read stage, write one cycle later, the previous write forwarded)
+    (* ramstyle = "MLAB, no_rw_check" *) reg [12:0] hist [0:255];
     reg          mpass;           // 0: high byte, 1: low byte
     reg [7:0]    mhb, mb8;
     reg [12:0]   mcum;
@@ -195,7 +201,8 @@ module s1_feat #(
         R_P3E = 7'd56, R_P4S = 7'd57, R_P4 = 7'd58, R_P4E = 7'd59, R_P5S = 7'd63, R_P5 = 7'd64,
         R_SORT = 7'd65, R_SORT2 = 7'd66,
         F_MB2S = 7'd12, F_MB2B = 7'd13, F_MB2C = 7'd14, F_MB2D = 7'd15, F_MB3A = 7'd16, F_MB3B = 7'd17,
-        A_D5 = 7'd39, A_G3M = 7'd42, A_D4P = 7'd18, F_IDLE2 = 7'd19,
+        A_D5 = 7'd39, A_G3M = 7'd42, A_D4P = 7'd18, F_IDLE2 = 7'd19, A_D4W = 7'd43,
+        A_BEGIN0 = 7'd44, A_E1 = 7'd45, F_POST1 = 7'd46, A_A1 = 7'd47,
         L_0 = 7'd60, L_1 = 7'd61, L_2 = 7'd62;
     reg [6:0] at_ret;
 
@@ -212,6 +219,9 @@ module s1_feat #(
 
     wire [15:0] rd16 = rdata[15:0];
     wire signed [39:0] rbb = slin(rdata[(3 - rch)*16 +: 16]);
+    wire [15:0]        bbc = rdata[(3 - rch)*16 +: 16];                         // selected BB code
+    wire [63:0]        bbl = lin16({1'b0, bbc[14:0]});
+    wire signed [39:0] bbm = $signed({1'b0, bbl[38:0]});                         // |s|
     wire signed [39:0] rabs = rbb < 0 ? -rbb : rbb;
     // rsg * rbb and rsg2 * rbb with rsg, rsg2 in {-1, 0, 1}: a negate, not a multiplier
     wire signed [39:0] rsb  = (rsg  == 40'sd1) ? rbb : (rsg  == -40'sd1) ? -rbb : 40'sd0;
@@ -229,17 +239,37 @@ module s1_feat #(
         hm3  <= !mpass || rd16[15:8] == mhb;            // ... counted in this pass
         dlin <= lin16(rd16);
         dx10 <= 10 * lin16(rd16);
-        dbb  <= rbb;
-        dabs <= rabs;
-        drsb <= rsb;
-        dsb2 <= rsb2;
+        // |s|, s, sg*s, sg2*s from the selected broadband code with one negate each
+        dbb  <= bbc[15] ? -bbm : bbm;
+        dabs <= bbm;
+        drsb <= (rsg  == 40'sd0) ? 40'sd0 : ((bbc[15] ^ (rsg  == -40'sd1)) ? -bbm : bbm);
+        dsb2 <= (rsg2 == 40'sd0) ? 40'sd0 : ((bbc[15] ^ (rsg2 == -40'sd1)) ? -bbm : bbm);
+    end
+    // histogram RAM ports
+    reg  [12:0]  h_q;             // hist[h_ra], registered
+    reg          inc4, hl_v;
+    reg  [7:0]   hb4, hl_a;
+    reg  [12:0]  hl_d;
+    wire         inc3 = hm3 && ((st == A_D2 && sok3) || (st == A_D3 && (ed == 2'd2 || sok3)));
+    wire [12:0]  h_new = ((hl_v && hl_a == hb4) ? hl_d : h_q) + 13'd1;
+    wire [7:0]   h_ra  = (st == A_D4P) ? mb8 : (st == A_D4) ? mb8 + 8'd1 : hb3;
+    wire         h_we  = (st == A_DCLR) || inc4;
+    wire [7:0]   h_wa  = (st == A_DCLR) ? mb8 : hb4;
+    wire [12:0]  h_wd  = (st == A_DCLR) ? 13'd0 : h_new;
+    always @(posedge clk) begin
+        if (h_we) hist[h_wa] <= h_wd;
+        h_q  <= hist[h_ra];
+        inc4 <= inc3; hb4 <= hb3;
+        hl_v <= inc4; hl_a <= hb4; hl_d <= h_new;
     end
     reg [IW-1:0] w1m1, mwm1;      // w1 - 1, mw - 1
-    reg [12:0]   hv;              // A_D4: hist[mb8], read one cycle ahead
     reg [IW-1:0] q_idx, q_hi;     // F_IDLE -> F_IDLE2: FIFO head (registered)
     reg          q_kind;
     reg signed [31:0] q_nh, q_nl, q_ne;
     reg signed [39:0] rav9;       // 9 * rav
+    reg [IW-1:0] rpi;             // rp0 + ri10 (R_P5)
+    reg [IW-1:0] aip, aim;        // A_BEGIN0: AI + T10, AI - T10
+    reg [IW-1:0] ex0, ex1p;       // A_E: ph - T5, ph + T15
 
     integer q;
     always @(posedge clk or negedge rst_n) begin
@@ -251,6 +281,7 @@ module s1_feat #(
             cf_pop <= 1'b0; ev_valid <= 1'b0; tl_go <= 1'b0;
             sok2 <= sok; sjd2 <= sjd;          // (early exits below clear sok2, sok3)
             sok3 <= sok2; sjd3 <= sjd2;
+            eq_sw3 <= (sjd2 == swlim); eq_pk3 <= (sjd2 == pk); eq_w13 <= (sjd2 == w1m1); eq_rp3 <= (sjd2 == rp);
             case (st)
             // ================================================ candidate
             F_IDLE: begin                   // register the FIFO head (timing), then wait in F_IDLE2
@@ -268,7 +299,7 @@ module s1_feat #(
                     cidx <= q_idx; hi <= q_hi; hi1 <= q_hi + 1; AI <= q_idx; ALF <= q_kind;
                     nh <= q_nh; nl <= q_nl; ne <= q_ne;
                     nrec <= 0; iter <= 0; stopf <= 1'b0; clampf <= 1'b0;
-                    at_ret <= F_R0; st <= A_BEGIN;
+                    at_ret <= F_R0; st <= A_BEGIN0;
                 end
             end
             F_R0: begin
@@ -279,7 +310,7 @@ module s1_feat #(
             F_RC: begin
                 if (iter == 3 || r_ph == AI) st <= F_POST;
                 else begin
-                    AI <= r_ph; clampf <= 1'b0; at_ret <= F_R1; st <= A_BEGIN;
+                    AI <= r_ph; clampf <= 1'b0; at_ret <= F_R1; st <= A_BEGIN0;
                 end
             end
             F_R1: begin
@@ -291,20 +322,24 @@ module s1_feat #(
                     st <= F_RC;
                 end
             end
-            F_POST: begin : post
+            F_POST: begin : post            // duplicate check, registered (timing)
                 reg dup;
                 dup = 1'b0;
                 for (q = 0; q < 4; q = q + 1)
                     if (rec_v[q] && $signed(r_ph - rec_hf[q]) < $signed(T3) && $signed(rec_hf[q] - r_ph) < $signed(T3))
                         dup = 1'b1;
-                if (dup) st <= F_IDLE;
+                pdup <= dup;
+                st <= F_POST1;
+            end
+            F_POST1: begin
+                if (pdup) st <= F_IDLE;
                 else begin
                     if (r_snr_h >= L_SW_SNR && r_crest >= L_SW_CREST && r_rise <= RISE2_MAX) cls <= 2'd1;
                     else if (r_snr_l >= L_MB_SNR && (r_snr_h - r_snr_l) <= L_MB_HFX && r_prom >= L_MB_PROM) cls <= 2'd2;
                     else cls <= 2'd0;
                     // SW onset: scan down from ph
                     hf3 <= 3 * lin16(r_hfph);
-                    sring <= R_HF; sj <= r_ph; sok <= 1'b0; swon <= r_ph - T2;
+                    sring <= R_HF; sj <= r_ph; sok <= 1'b0; swon <= r_ph - T2; swlim <= r_ph - T2;
                     st <= F_SWON;
                 end
             end
@@ -314,7 +349,7 @@ module s1_feat #(
                 if (sok3 && (dx10 < hf3)) begin
                     swon <= sjd3 + 1; sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0;
                     st <= F_MB;
-                end else if (sok3 && sjd3 == r_ph - T2) begin
+                end else if (sok3 && eq_sw3) begin
                     sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_MB;
                 end else begin
                     sj <= sj - 1;
@@ -380,7 +415,7 @@ module s1_feat #(
                     loud = (dx10 >= thr10);
                     mrun <= loud ? mrun + 1 : 0;
                     if (loud && mrun >= mwm1) begin mbon <= sjd3 - mw + 1; sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_OUT; end
-                    else if (sjd3 == pk) begin sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_OUT; end
+                    else if (eq_pk3) begin sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= F_OUT; end
                     else sj <= sj + 1;
                 end else sj <= sj + 1;
             end
@@ -400,26 +435,33 @@ module s1_feat #(
             end
 
             // ================================================ at(AI, ALF)
+            A_BEGIN0: begin                 // window ends around AI (registered, timing)
+                aip <= AI + T10; aim <= AI - T10;
+                st <= A_BEGIN;
+            end
             A_BEGIN: begin
                 if (ALF) begin
                     // MB-band origin: LF5 peak within +-10 ms anchors the event
-                    sop <= 2'd0; sring <= R_LF5; sj <= AI - T10; sb <= clampb(AI + T10, hi1);
-                    if ($signed(AI + T10) > $signed(hi1)) clampf <= 1'b1;
+                    sop <= 2'd0; sring <= R_LF5; sj <= aim; sb <= clampb(aip, hi1);
+                    if ($signed(aip) > $signed(hi1)) clampf <= 1'b1;
                     sok <= 1'b0; shave <= 1'b0; sret <= A_A; st <= S_RUN;
                 end else begin
                     st <= A_A;
                 end
             end
-            A_A: begin
-                // window [a, b) for the HF peak
+            A_A: begin                      // window [a, b) for the HF peak, registered (timing)
                 begin : wa
                     reg [IW-1:0] aa, bb;
                     if (ALF) begin aa = sbi - T8; bb = sbi + T3; end
                     else begin aa = AI - T10; bb = AI + T20; end
                     a_ <= aa; b_ <= bb;
-                    sop <= 2'd0; sring <= R_HF; sj <= aa; sb <= clampb(bb, hi1);
-                    if ($signed(bb) > $signed(hi1)) clampf <= 1'b1;
+                    bgt <= ($signed(bb) > $signed(hi1));
                 end
+                st <= A_A1;
+            end
+            A_A1: begin
+                sop <= 2'd0; sring <= R_HF; sj <= a_; sb <= bgt ? hi1 : b_;
+                if (bgt) clampf <= 1'b1;
                 sok <= 1'b0; shave <= 1'b0; sret <= A_B; st <= S_RUN;
             end
             A_B: begin
@@ -461,33 +503,30 @@ module s1_feat #(
                     st <= A_DCLR;
                 end
             end
-            A_DCLR: begin                   // clear the histogram, then scan
-                hist[mb8] <= 13'd0;
+            A_DCLR: begin                   // clear the histogram (write port above), then scan
                 mb8 <= mb8 + 1'b1;
                 if (mb8 == 8'd255) begin sring <= R_LFD; sj <= mj0; sok <= 1'b0; st <= A_D2; end
             end
             A_D2: begin                     // histogram of the high (pass 0) / low (pass 1) byte
                 sok <= 1'b1; sjd <= sj;
-                if (sok3 && hm3) begin
-                    hist[hb3] <= hist[hb3] + 1'b1;
-                end
+                // (increment: inc3 / write port above)
                 if (sj + 1 == mj1) st <= A_D3;
                 sj <= sj + 1;
             end
             A_D3: begin                     // drain: data L-2, L-1, L (ed = 0, 1, 2)
-                if ((ed == 2'd2 || sok3) && hm3) begin
-                    hist[hb3] <= hist[hb3] + 1'b1;
-                end
+                // (increment: inc3 / write port above)
                 sok <= 1'b0;
                 if (ed != 2'd2) ed <= ed + 2'd1;
-                else begin ed <= 2'd0; mb8 <= 8'd0; mcum <= 13'd0; st <= A_D4P; end
+                else begin ed <= 2'd0; mb8 <= 8'd0; mcum <= 13'd0; st <= A_D4W; end
             end
-            A_D4P: begin                    // read hist[0] (hv = hist[mb8] from here on)
-                hv <= hist[mb8];
+            A_D4W: begin                    // last increment written
+                st <= A_D4P;
+            end
+            A_D4P: begin                    // read hist[0] (h_q = hist[mb8] from here on)
                 st <= A_D4;
             end
             A_D4: begin                     // bin holding rank mk
-                if (mk < mcum + hv) begin
+                if (mk < mcum + h_q) begin
                     if (!mpass) begin
                         mhb <= mb8; mk <= mk - mcum; mpass <= 1'b1;
                         mb8 <= 8'd0; st <= A_DCLR;
@@ -497,17 +536,20 @@ module s1_feat #(
                         st <= A_E;
                     end
                 end else begin
-                    mcum <= mcum + hv; mb8 <= mb8 + 1'b1;
-                    hv   <= hist[mb8 + 8'd1];
+                    mcum <= mcum + h_q; mb8 <= mb8 + 1'b1;     // (h_ra = mb8 + 1)
                 end
             end
-            A_E: begin : we
-                reg [IW-1:0] x0, x1;
-                x0 = ph - T5;
-                x1 = clampb(ph + T15, hi1);
-                if ($signed(ph + T15) > $signed(hi1)) clampf <= 1'b1;
-                clen <= x1 - x0;
-                sop <= 2'd2; sring <= R_HF; sj <= x0; sb <= x1;
+            A_E: begin                      // window [ph - T5, ph + T15) (registered, timing)
+                ex0 <= ph - T5; ex1p <= ph + T15;
+                st <= A_E1;
+            end
+            A_E1: begin
+                if ($signed(ex1p) > $signed(hi1)) begin
+                    clampf <= 1'b1; clen <= hi1 - ex0; sb <= hi1;
+                end else begin
+                    clen <= ex1p - ex0; sb <= ex1p;
+                end
+                sop <= 2'd2; sring <= R_HF; sj <= ex0;
                 sok <= 1'b0; shave <= 1'b0; ssum <= 0; sret <= A_E2; st <= S_RUN;
             end
             A_E2: begin
@@ -585,7 +627,7 @@ module s1_feat #(
             end
             R_P2: begin                     // first j with 2|s| >= amax
                 sok <= 1'b1; sjd <= sj;
-                if (sok3 && (2 * dabs >= ramax || sjd3 == w1m1)) begin   // (bound: only if ring data changed)
+                if (sok3 && (2 * dabs >= ramax || eq_w13)) begin   // (bound: only if ring data changed)
                     rfirst <= sjd3; rsg <= (dbb > 0) ? 40'sd1 : (dbb < 0) ? -40'sd1 : 40'sd0;
                     sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0; st <= R_P3S;
                 end else sj <= sj + 1;
@@ -630,13 +672,13 @@ module s1_feat #(
                 else begin ed <= 2'd0; st <= R_P5S; end
             end
             R_P5S: begin
-                sj <= rp0 + ri10; sok <= 1'b0; st <= R_P5;
+                sj <= rp0 + ri10; rpi <= rp0 + ri10; sok <= 1'b0; st <= R_P5;
                 rav9 <= 9 * rav;
             end
             R_P5: begin                     // i90 = first j >= p0 + i10 with 10*sg2*s >= 9|v|
                 sok <= 1'b1; sjd <= sj;
-                if (sok3 && (10 * dsb2 >= rav9 || sjd3 == rp)) begin   // always true at rp
-                    rr[rch] <= sjd3 - rp0 - ri10;
+                if (sok3 && (10 * dsb2 >= rav9 || eq_rp3)) begin   // always true at rp
+                    rr[rch] <= sjd3 - rpi;                  // (rpi = p0 + i10)
                     sok <= 1'b0; sok2 <= 1'b0; sok3 <= 1'b0;
                     if (rch == 3) st <= R_SORT;
                     else begin rch <= rch + 1'b1; st <= R_INIT; end

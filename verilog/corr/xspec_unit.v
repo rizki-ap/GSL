@@ -151,19 +151,53 @@ module xspec_unit #(
     always @(posedge clk) begin
         x2b_re <= x2_re; x2b_im <= x2_im; x2b_sh <= x2_sh;
     end
-    reg signed [DW-1:0] x3_re, x3_im;
+    // rnd_sh over two stages (timing): add the rounding terms, then shift and clamp
+    function signed [PW:0] rnd_add;              // t + h + ((x >>> s) & 1), s != 0
+        input signed [PW-1:0] x;
+        input [5:0]           s;
+        reg   signed [PW:0]   t, h;
+        begin
+            t = x;
+            if (s != 0) begin
+                h = 1;
+                h = (h <<< (s - 1)) - 1;
+                t = t + h + ((x >>> s) & 1);
+            end
+            rnd_add = t;
+        end
+    endfunction
+    function [DW-1:0] rnd_shc;                   // clamp(t >>> s)
+        input signed [PW:0] t;
+        input [5:0]         s;
+        reg   signed [PW:0] u;
+        begin
+            u = t >>> s;
+            if (u >  OMAX)      rnd_shc =  OMAX;
+            else if (u < -OMAX) rnd_shc = -OMAX;
+            else                rnd_shc = u[DW-1:0];
+        end
+    endfunction
+    reg signed [PW:0]   x4_re, x4_im;            // S4: rounding terms added
+    reg [5:0]           x4_sh;
+    reg [PW-2:0]        x4_mor;
+    always @(posedge clk) begin
+        x4_re  <= rnd_add(x2b_re, x2b_sh);
+        x4_im  <= rnd_add(x2b_im, x2b_sh);
+        x4_sh  <= x2b_sh;
+        x4_mor <= magp(x2b_re) | magp(x2b_im);
+    end
+    reg signed [DW-1:0] x3_re, x3_im;            // S5: shifted and clamped
     reg [PW-2:0]        x3_mor;
     always @(posedge clk) begin
-        x3_re  <= rnd_sh(x2b_re, x2b_sh);
-        x3_im  <= rnd_sh(x2b_im, x2b_sh);
-        x3_mor <= magp(x2b_re) | magp(x2b_im);
+        x3_re  <= rnd_shc(x4_re, x4_sh);
+        x3_im  <= rnd_shc(x4_im, x4_sh);
+        x3_mor <= x4_mor;
     end
-    // S5..S6 delay (to the PHAT latency; S2b took one stage)
-    reg signed [DW-1:0] xd_re [0:1], xd_im [0:1];
-    reg [PW-2:0]        xd_mor [0:1];
+    // S6 delay (to the PHAT latency)
+    reg signed [DW-1:0] xd_re [0:0], xd_im [0:0];
+    reg [PW-2:0]        xd_mor [0:0];
     always @(posedge clk) begin
         xd_re[0] <= x3_re;  xd_im[0] <= x3_im;  xd_mor[0] <= x3_mor;
-        xd_re[1] <= xd_re[0]; xd_im[1] <= xd_im[0]; xd_mor[1] <= xd_mor[0];
     end
     reg [PW-2:0] o_mor;
     assign out_mor = o_mor;
@@ -273,12 +307,12 @@ module xspec_unit #(
 
     always @(posedge clk) begin
         if (mode) begin
-            g_re <= xd_re[1];
-            g_im <= xd_im[1];
+            g_re <= xd_re[0];
+            g_im <= xd_im[0];
         end else begin
             g_re <= s6_zero ? {DW{1'b0}} : rnd_clamp(s6_pr, 18 + s6_e17);
             g_im <= s6_zero ? {DW{1'b0}} : rnd_clamp(s6_pi, 18 + s6_e17);
         end
-        o_mor <= xd_mor[1];
+        o_mor <= xd_mor[0];
     end
 endmodule

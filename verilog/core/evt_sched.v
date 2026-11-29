@@ -187,6 +187,12 @@ module evt_sched #(
     wire          hd_ok = !`P_BAD(hd) && !hd_age[31] &&
                           (hd_age < (hd_t ? MB_RING : SW_RING) - MARGIN);
     reg           cool;
+    // dispatch on a registered head / deadline check (timing). The head is
+    // stale only after a dispatch (skipped by disp_cool), after the queue was
+    // empty (jq_ne_q) or after x_last / y_last moved (xy_upd).
+    reg  [PW:0]   hd_q;
+    reg           hd_ok_q, jq_ne_q, disp_cool, xy_upd;
+    wire          disp = jq_ne_q && !disp_cool && !xy_upd && job_ready && !job_valid && !cool;
 
     assign busy = !sp_empty || !mp_empty || !jq_empty || job_valid || cool || c1_v || c2_v;
 
@@ -204,6 +210,7 @@ module evt_sched #(
             late_id <= 16'd0; late_type <= 1'b0; late_band <= 2'd0; late_host <= 1'b0;
             c1_v <= 1'b0; c2_v <= 1'b0;
             sw_rel_q <= 1'b0; mb_rel_q <= 1'b0; rel_cool <= 1'b0;
+            jq_ne_q <= 1'b0; disp_cool <= 1'b0; xy_upd <= 1'b0; hd_ok_q <= 1'b0;
         end else begin
             sw_rel_q <= sw_rel;
             mb_rel_q <= mb_rel;
@@ -275,26 +282,28 @@ module evt_sched #(
                     mp_r <= mp_r + 1'b1;
             end
 
-            // ---- dispatch ----
-            if (!jq_empty && job_ready && !job_valid && !cool) begin
+            // ---- dispatch (head and deadline check registered, see hd_q) ----
+            hd_q <= hd; hd_ok_q <= hd_ok; jq_ne_q <= !jq_empty;
+            disp_cool <= disp; xy_upd <= x_valid || y_valid;
+            if (disp) begin
                 jq_r <= jq_r + 1'b1;
-                if (hd_ok) begin
+                if (hd_ok_q) begin
                     job_valid  <= 1'b1;
-                    job_type   <= hd_t;
-                    job_band   <= `P_B0(hd);
-                    job_host   <= `P_HOST(hd);
-                    job_id     <= `P_ID(hd);
-                    job_start  <= hd_t ? {1'b0, hd[27:16]} : hd[16 +: 13];
-                    job_len    <= `P_LEN(hd);
-                    job_maxlag <= `P_ML(hd);
+                    job_type   <= hd_q[PW];
+                    job_band   <= `P_B0(hd_q);
+                    job_host   <= `P_HOST(hd_q);
+                    job_id     <= `P_ID(hd_q);
+                    job_start  <= hd_q[PW] ? {1'b0, hd_q[27:16]} : hd_q[16 +: 13];
+                    job_len    <= `P_LEN(hd_q);
+                    job_maxlag <= `P_ML(hd_q);
                     job_lwext  <= cfg_lwext;
-                    job_tstep  <= `P_TS(hd);
+                    job_tstep  <= `P_TS(hd_q);
                 end else begin
                     late_valid <= 1'b1;
-                    late_id    <= `P_ID(hd);
-                    late_type  <= hd_t;
-                    late_band  <= `P_B0(hd);
-                    late_host  <= `P_HOST(hd);
+                    late_id    <= `P_ID(hd_q);
+                    late_type  <= hd_q[PW];
+                    late_band  <= `P_B0(hd_q);
+                    late_host  <= `P_HOST(hd_q);
                     late_cnt   <= late_cnt + 1'b1;
                 end
             end

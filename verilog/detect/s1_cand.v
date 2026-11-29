@@ -64,6 +64,8 @@ module s1_cand #(
     // block state
     reg [IW-1:0] T, lo, lim;
     reg [9:0]    mlen;
+    reg [IW-1:0] wsa;                     // C_KIND -> C_KIND2: window length (alive mask shift)
+    reg [4:0]    knext;                   //   state after the mask
     reg          k;                       // kind being processed
     reg [MW-1:0] alive;
     reg signed [31:0] snh, snl, sne;
@@ -90,6 +92,8 @@ module s1_cand #(
     reg          lg_cs;                   //   p * DEC >= C_START
     reg [IW-1:0] mg_p;                    // C_MERGE -> C_MEMIT: row taken
     reg          mg_h;                    //   from the hf rows
+    reg [IW-1:0] mh0, mh1;                // C_MERGE0 -> C_MERGE: head rows (timing)
+    reg          mv0, mv1;                //   heads valid
     reg          have;
     reg [15:0]   bv;
     reg [9:0]    bj;
@@ -106,7 +110,7 @@ module s1_cand #(
     localparam C_IDLE = 5'd0, C_KIND = 5'd1, C_KILLP = 5'd2, C_SCAN = 5'd3, C_SCANE = 5'd4,
                C_KILL = 5'd5, C_SORT = 5'd6, C_LOG1 = 5'd7, C_LOG2 = 5'd8, C_LOG3 = 5'd9,
                C_NEXT = 5'd10, C_MERGE = 5'd11, C_DONE = 5'd12, C_PICK = 5'd13, C_SRUN = 5'd14,
-               C_MEMIT = 5'd15, C_LOG4 = 5'd16, C_LOG0 = 5'd17;
+               C_MEMIT = 5'd15, C_LOG4 = 5'd16, C_LOG0 = 5'd17, C_KIND2 = 5'd18, C_MERGE0 = 5'd19;
 
     wire [IW-1:0] E = k ? E_LF : E_HF;
     assign rd_addr = lo[9:0] + j;
@@ -139,17 +143,22 @@ module s1_cand #(
                     st <= C_NEXT;
                 end else begin
                     mlen  <= T - dk[k];
-                    alive <= ~({MW{1'b1}} << (T - dk[k]));
+                    wsa   <= T - dk[k];             // alive mask in C_KIND2 (timing)
                     npk   <= 0;
+                    st    <= C_KIND2;
                     // previous selection's kill range inside the window
                     if (selv[k] && $signed(selp[k] + E) > $signed(dk[k])) begin
                         z0 <= 10'd0;
                         z1 <= ($signed(selp[k] + E) < $signed(T)) ? (selp[k] + E - dk[k]) : (T - dk[k]);
-                        st <= C_KILLP;
+                        knext <= C_KILLP;
                     end else begin
-                        j <= 0; have <= 1'b0; st <= C_SCAN;
+                        j <= 0; have <= 1'b0; knext <= C_SCAN;
                     end
                 end
+            end
+            C_KIND2: begin
+                alive <= ~({MW{1'b1}} << wsa);
+                st    <= knext;
             end
             C_KILLP: begin
                 if (z0 < z1) begin alive[z0] <= 1'b0; z0 <= z0 + 1'b1; end
@@ -246,16 +255,20 @@ module s1_cand #(
             end
             C_NEXT: begin
                 if (k == 1'b0) begin k <= 1'b1; st <= C_KIND; end
-                else begin ri0 <= 0; ri1 <= 0; st <= C_MERGE; end
+                else begin ri0 <= 0; ri1 <= 0; st <= C_MERGE0; end
             end
             // ---- merge hf / lf rows in index order (hf first, equal index once)
+            C_MERGE0: begin                 // read the two head rows (registered, timing)
+                mh0 <= rw_p[0][ri0]; mh1 <= rw_p[1][ri1];
+                mv0 <= (ri0 < nrw[0]); mv1 <= (ri1 < nrw[1]);
+                st <= C_MERGE;
+            end
             C_MERGE: begin                  // take the next row (emitted in C_MEMIT)
-                if (ri0 < nrw[0] || ri1 < nrw[1]) begin : mg
-                    reg takeh; reg [IW-1:0] p;
-                    takeh = (ri0 < nrw[0]) && (ri1 >= nrw[1] || rw_p[0][ri0] <= rw_p[1][ri1]);
-                    p = takeh ? rw_p[0][ri0] : rw_p[1][ri1];
+                if (mv0 || mv1) begin : mg
+                    reg takeh;
+                    takeh = mv0 && (!mv1 || mh0 <= mh1);
                     if (takeh) ri0 <= ri0 + 1'b1; else ri1 <= ri1 + 1'b1;
-                    mg_p <= p; mg_h <= takeh;
+                    mg_p <= takeh ? mh0 : mh1; mg_h <= takeh;
                     st <= C_MEMIT;
                 end else begin
                     have_last <= 1'b0;
@@ -268,7 +281,7 @@ module s1_cand #(
                     c_nh <= snh; c_nl <= snl; c_ne <= sne;
                 end
                 last_emit <= mg_p; have_last <= 1'b1;
-                st <= C_MERGE;
+                st <= C_MERGE0;
             end
             C_DONE: begin busy <= 1'b0; st <= C_IDLE; end
             default: st <= C_IDLE;

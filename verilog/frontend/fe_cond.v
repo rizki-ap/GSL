@@ -125,6 +125,15 @@ module fe_cond #(
         input [3:0] k;
         taddr = p * 9 + (ng ? (4'd8 - k) : k);
     endfunction
+    // per-channel phase * 9 and sign, registered (timing; c changes at t = 13,
+    // the ROM addresses are used from t = 0)
+    reg [10:0] pb9;
+    reg        pngr;
+    always @(posedge clk) begin pb9 <= phase * 9; pngr <= neg; end
+    function [10:0] taddr2;
+        input [3:0] k;
+        taddr2 = pb9 + (pngr ? (4'd8 - k) : k);
+    endfunction
 
     // gain: own multiplier, operands at t = 14, product at t = 15, used at t = 0
     wire signed [16:0] a_s   = xin + offs;
@@ -182,11 +191,11 @@ module fe_cond #(
             end else if (t == 4'd15) begin           // gain product
                 t <= 4'd0;
             end else if (t == 4'd0) begin            // gain; history write; ROM tap 0
-                rom_addr   <= taddr(phase, neg, 4'd0);
+                rom_addr   <= taddr2(4'd0);
                 acc        <= 44'sd0;
                 t          <= 4'd1;
             end else if (t == 4'd1) begin
-                rom_addr <= taddr(phase, neg, 4'd1);
+                rom_addr <= taddr2(4'd1);
                 t        <= 4'd2;
             end else if (t == 4'd11) begin
                 y_fin <= sat18(rconv(acc, 16));
@@ -207,7 +216,7 @@ module fe_cond #(
                 t <= 4'd14;
             end else begin                           // t = 2 .. 10
                 acc <= acc + m_p;
-                if (t <= 4'd8) rom_addr <= taddr(phase, neg, t);
+                if (t <= 4'd8) rom_addr <= taddr2(t);
                 t <= t + 1'b1;
             end
         end

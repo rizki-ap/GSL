@@ -133,7 +133,7 @@ module s1_stream #(
                S_HL   = 5'd5,  S_HA  = 5'd6,  S_HQ  = 5'd7,  S_HD  = 5'd8,  S_HS  = 5'd9,
                S_SQW  = 5'd10, S_MA0 = 5'd11, S_MA1 = 5'd12, S_MA2 = 5'd13, S_TR0 = 5'd14,
                S_TR1  = 5'd15, S_TR2 = 5'd16, S_TR3 = 5'd17, S_Q   = 5'd18, S_OUT = 5'd19,
-               S_CLR  = 5'd20;
+               S_CLR  = 5'd20, S_TR1B = 5'd21;
 
     // ---------------------------------------------------------- datapath regs
     reg signed [23:0] xin [0:3];
@@ -167,9 +167,12 @@ module s1_stream #(
     // The 4 channels go through one 32x32 multiplier in turn, so a channel's
     // next dependent step is issued 4 cycles after the previous one and the
     // pipeline latency is hidden:
-    //   issue (stage 0): operands from the working row, registered
-    //   stage 1:        product (registered)
-    //   stage 2:        accumulate / round / saturate / history update
+    //   issue (stage A): operands selected from the working row, registered
+    //   stage B:        add / subtract the section input, registered (ma1, mb1)
+    //   stage C:        product (registered)
+    //   stage D:        accumulate / round / saturate / history update
+    // (stage D of a step is 3 cycles after its issue, so its result is visible
+    //  exactly when the same channel's next step is issued)
     // Biquad section: a1*y1, a2*y2 first (they do not need the section input),
     // then g*(w - x2); acc starts at 2^28 (the rounding constant), so
     //   y = sat30(acc >>> 29) = sat30((g(w - x2) - a1 y1 - a2 y2 + 2^28) >>> 29).
@@ -201,15 +204,41 @@ module s1_stream #(
         else if (chn == 1'b0)   w_in = {Wi[(5*2)*31 + 30], fld(Wi, 5*2)};     // chain A: band sample n-1
         else                    w_in = {bo[b*4 + c][30], bo[b*4 + c]};       // chain B: band sample n
     end
+    // issue stage: select the operands only (no arithmetic), registered (stage A)
+    reg  signed [31:0] sel_c, sel_f;          // coefficient, history field to add / subtract or multiply
+    reg  signed [30:0] sel_x;                 // x2 field (biquad g-step, allpass)
+    always @* begin
+        sel_x = fld(Wi, (ik == K_AP) ? lvi*2 + 1 : s*2 + 1);
+        case (ik)
+            K_P1:    begin sel_c = bqc[bq_ci + 1]; sel_f = fld(Wi, (s+1)*2);       end
+            K_P2:    begin sel_c = bqc[bq_ci + 2]; sel_f = fld(Wi, (s+1)*2 + 1);   end
+            K_P0:    begin sel_c = bqc[bq_ci];     sel_f = 32'sd0;                 end
+            K_AP:    begin sel_c = apc[chn*4 + s]; sel_f = fld(Wi, (lvi+1)*2 + 1); end
+            K_SQQ:   begin sel_c = u[c];           sel_f = u[c];                   end
+            default: begin sel_c = yi[c];          sel_f = yi[c];                  end
+        endcase
+    end
+    reg               vA;
+    reg [2:0]         kA;
+    reg [1:0]         cA, sA;
+    reg               hA;
+    reg signed [31:0] cfA, ffA, wA;
+    reg signed [30:0] xA;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) vA <= 1'b0;
+        else        vA <= iv;
+    end
+    always @(posedge clk) begin
+        kA <= ik; cA <= c; sA <= s; hA <= chn; cfA <= sel_c; ffA <= sel_f; wA <= w_in; xA <= sel_x;
+    end
+    // stage B: multiplier operands
     reg  signed [31:0] oa, ob;
     always @* begin
-        case (ik)
-            K_P1:    begin oa = bqc[bq_ci + 1]; ob = fld(Wi, (s+1)*2);     end
-            K_P2:    begin oa = bqc[bq_ci + 2]; ob = fld(Wi, (s+1)*2 + 1); end
-            K_P0:    begin oa = bqc[bq_ci];     ob = w_in - fld(Wi, s*2 + 1); end
-            K_AP:    begin oa = apc[chn*4 + s]; ob = w_in + fld(Wi, (lvi+1)*2 + 1); end
-            K_SQQ:   begin oa = u[c];  ob = u[c];  end
-            default: begin oa = yi[c]; ob = yi[c]; end
+        oa = cfA;
+        case (kA)
+            K_P0:    ob = wA - xA;
+            K_AP:    ob = wA + ffA;
+            default: ob = ffA;
         endcase
     end
 
@@ -243,11 +272,11 @@ module s1_stream #(
     reg signed [63:0] p2, kx2;      // product; x2 * 2^29 - 2^28 (allpass)
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin v1 <= 1'b0; v2 <= 1'b0; end
-        else begin v1 <= iv; v2 <= v1; end
+        else begin v1 <= vA; v2 <= v1; end
     end
     always @(posedge clk) begin
-        k1 <= ik; c1 <= c; s1 <= s; h1 <= chn; ma1 <= oa; mb1 <= ob; w1 <= w_in;
-        x2_1 <= fld(Wi, lvi*2 + 1);
+        k1 <= kA; c1 <= cA; s1 <= sA; h1 <= hA; ma1 <= oa; mb1 <= ob; w1 <= wA;
+        x2_1 <= xA;
         k2 <= k1; c2 <= c1; s2 <= s1; h2 <= h1; w2 <= w1;
         weA2 <= weA1n; weB2 <= weB1n;
         p2  <= ma1 * mb1;
@@ -314,6 +343,7 @@ module s1_stream #(
     reg [9:0]  lm;
     reg [9:0]  lq;
     reg [1:0]  ti;
+    reg        lz;                 // lv == 0
 
     // row memory read data / load control (used by stage 2 below)
     reg  [309:0] bq_rd;
@@ -417,9 +447,9 @@ module s1_stream #(
                     end
                 end
             end
-            S_BD: begin                     // pipeline drain (2 cycles)
+            S_BD: begin                     // pipeline drain (3 cycles)
                 dcnt <= dcnt + 1'b1;
-                if (dcnt == 2'd1) begin lc <= 0; st <= S_BS; end
+                if (dcnt == 2'd2) begin lc <= 0; st <= S_BS; end
             end
             S_BS: begin
                 lc <= lc + 1'b1;
@@ -456,7 +486,7 @@ module s1_stream #(
             end
             S_HD: begin
                 dcnt <= dcnt + 1'b1;
-                if (dcnt == 2'd1) begin lc <= 0; st <= S_HS; end
+                if (dcnt == 2'd2) begin lc <= 0; st <= S_HS; end
             end
             S_HS: begin
                 lc <= lc + 1'b1;
@@ -507,11 +537,12 @@ module s1_stream #(
                 endcase
                 st <= S_TR1;
             end
-            S_TR1: begin lp <= msb48(lv); lm <= mant48(lv, msb48(lv)); st <= S_TR2; end
+            S_TR1: begin lp <= msb48(lv); lz <= (lv == 48'd0); st <= S_TR1B; end
+            S_TR1B: begin lm <= mant48(lv, lp); st <= S_TR2; end
             S_TR2: begin lq <= loglut[lm]; st <= S_TR3; end
             S_TR3: begin : trk
                 reg signed [31:0] lx;
-                lx = (lv == 0) ? 32'sd0 : $signed({6'd0, lp, lq, 10'd0});
+                lx = lz ? 32'sd0 : $signed({6'd0, lp, lq, 10'd0});
                 if (n == N_INIT) nt[ti] <= lx;
                 else if (n > N_INIT) begin
                     if (lx > nt[ti])      nt[ti] <= nt[ti] + ((n < N_FAST) ? STEP_FAST : STEP_SLOW);
@@ -522,7 +553,7 @@ module s1_stream #(
             end
             S_Q: begin : qq
                 reg signed [31:0] lbb;
-                lbb = (lv == 0) ? 32'sd0 : $signed({16'd0, lp, lq});
+                lbb = lz ? 32'sd0 : $signed({16'd0, lp, lq});
                 fr_q   <= (n >= N_INIT) && (lbb < (nt[3] >>> 10) + L_QUIET);
                 fr_n   <= n;
                 fr_hf  <= {10'd0, s_hf};

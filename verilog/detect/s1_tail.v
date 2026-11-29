@@ -48,10 +48,15 @@ module s1_tail #(
     reg [1:0]    ps2;
     reg [IW-1:0] pj2;
     reg          eq2;                    // pj2 == ej[ps2] (compared a cycle early)
+    reg          pend3;                  // ... and one more stage: qdata registered (qd)
+    reg [1:0]    ps3;
+    reg [IW-1:0] pj3;
+    reg          eq3, qd;
     reg [IW-1:0] qaddr_r;
     // (v3, timing: the read address is registered, so a read takes two cycles
-    //  and up to two reads are in flight; their slots are not touched meanwhile)
-    wire [3:0]   busy_s = ({3'd0, pend}  << ps) | ({3'd0, pend2} << ps2);
+    //  plus one for qdata, so up to three reads are in flight; their slots are
+    //  not touched meanwhile)
+    wire [3:0]   busy_s = ({3'd0, pend} << ps) | ({3'd0, pend2} << ps2) | ({3'd0, pend3} << ps3);
 
     // slot chosen this cycle: first active, non-advancing slot from rr with data available
     reg          sel_ok;
@@ -73,21 +78,21 @@ module s1_tail #(
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             for (q = 0; q < 4; q = q + 1) begin act[q] <= 1'b0; adv[q] <= 1'b0; end
-            rr <= 0; pend <= 1'b0; pend2 <= 1'b0; tl_valid <= 1'b0; drop_cnt <= 0;
+            rr <= 0; pend <= 1'b0; pend2 <= 1'b0; pend3 <= 1'b0; tl_valid <= 1'b0; drop_cnt <= 0;
         end else begin
             tl_valid <= 1'b0;
             // process last cycle's read
             begin : proc
                 reg cmpl, stepped;
                 cmpl = 1'b0; stepped = 1'b0;
-                if (pend2) begin
-                    if (!qdata) begin
-                        adv[ps2] <= 1'b1; sjl[ps2] <= pj2;
-                    end else if (eq2) begin
-                        act[ps2] <= 1'b0; cmpl = 1'b1;
-                        tl_valid <= 1'b1; tl_idx <= sidx[ps2]; tl_tail <= sk[ps2]; tl_cap <= 2'd0;
+                if (pend3) begin
+                    if (!qd) begin
+                        adv[ps3] <= 1'b1; sjl[ps3] <= pj3;
+                    end else if (eq3) begin
+                        act[ps3] <= 1'b0; cmpl = 1'b1;
+                        tl_valid <= 1'b1; tl_idx <= sidx[ps3]; tl_tail <= sk[ps3]; tl_cap <= 2'd0;
                     end else begin
-                        sj[ps2] <= pj2 + 1;
+                        sj[ps3] <= pj3 + 1;
                     end
                 end
                 // one advancing slot per cycle: k += T2 (cap when k - k0 > TAIL_MAX)
@@ -115,6 +120,7 @@ module s1_tail #(
             // issue a read
             pend <= sel_ok; ps <= sel; pj <= sj[sel]; qaddr_r <= sj[sel];
             pend2 <= pend; ps2 <= ps; pj2 <= pj; eq2 <= (pj == ej[ps]);
+            pend3 <= pend2; ps3 <= ps2; pj3 <= pj2; eq3 <= eq2; qd <= qdata;
             if (sel_ok) rr <= sel + 1'b1;
             // launch
             if (go) begin : launch
@@ -124,8 +130,8 @@ module s1_tail #(
                         done = 1'b1;
                         act[q] <= 1'b1; adv[q] <= 1'b0; sidx[q] <= go_idx;
                         sk0[q] <= go_idx + T10; sk[q] <= go_idx + T10; sj[q] <= go_idx + T10;
-                        nk[q]  <= go_idx + T10 + T2;
-                        ej[q]  <= go_idx + T10 + T30 - 1;
+                        nk[q]  <= go_idx + (T10 + T2);
+                        ej[q]  <= go_idx + (T10 + T30 - 1);
                         capv[q] <= (T2 > TAIL_MAX);
                     end
                 if (!done) drop_cnt <= drop_cnt + 1'b1;
