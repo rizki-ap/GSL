@@ -2,10 +2,12 @@
 """gen_s1fe.py -- constants, coefficient ROMs and the Verilog header of the Stage-1 feature
 front end (verilog/detect), for one sample rate.
 
-    python gen_s1fe.py                      # 100 kHz and 48 kHz (and 51.2 kHz for the Cipatat tests)
+    python gen_s1fe.py                      # 50 kHz (gsl_core build), 100 kHz, 48 kHz, 51.2 kHz (Cipatat tests)
     python gen_s1fe.py --fs 48000
 
-Writes, per sample rate tag (100k, 48k, 51k2):
+gsl_core runs s1fe at 50 kHz (100 kHz input through hb_dec2): s1fe_cfg.vh = s1fe_cfg_50k.vh.
+
+Writes, per sample rate tag (50k, 100k, 48k, 51k2):
     s1fe_cfg_<tag>.vh   localparams (window lengths, alignment delays, tracker steps, thresholds)
     s1fe_bq_<tag>.hex   biquad coefficients, 4 bands x 4 sections x {g a1 a2}, Q3.29, 32 bit
                         (section: y = g*(x - x[n-2]) - a1*y[n-1] - a2*y[n-2])
@@ -42,7 +44,7 @@ Q29 = 1 << 29
 
 
 def tag_of(fs):
-    return {100000: "100k", 48000: "48k", 51200: "51k2"}.get(int(fs), f"{int(fs)}")
+    return {100000: "100k", 50000: "50k", 48000: "48k", 51200: "51k2"}.get(int(fs), f"{int(fs)}")
 
 
 def band_sos(fs, lo, hi):
@@ -212,7 +214,7 @@ EXP_LUT = [min(1023, int(round((2 ** (f / 1024.0) - 1) * 1024))) for f in range(
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fs", type=int, nargs="*", default=[100000, 48000, 51200])
+    ap.add_argument("--fs", type=int, nargs="*", default=[50000, 100000, 48000, 51200])
     a = ap.parse_args()
     for fs in a.fs:
         c = make_cfg(fs)

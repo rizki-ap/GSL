@@ -4,7 +4,7 @@
 //  gsl_core.v  -- detection + correlation core
 //
 //   replay_src -> timebase -> fe_cond -+-> sw_ring (cap_ring, 2^SW_RAW) ------+
-//                                      +-> s1fe (Stage-1 SW / MB events) -+   |
+//                                      +-> hb_dec2 -> s1fe (50 kHz) ------+   |
 //                                      +-> mb_decim -> mb_ring (4096) ----|---+
 //                                                    evt_sched <----------+   |
 //                                                        +-> gcc_engine <-----+
@@ -14,11 +14,14 @@
 //  default, gcc_phat selectable). Shot assembly (SW / MB pairing, bursts,
 //  band choice, MB retries) runs on the processor.
 //
-//  Time base: s1fe event indices count x samples from the first one after
-//  reset; the core adds the x_ts of that first sample, so every time it
-//  outputs is in the x_ts (100 kHz) domain.
-//  s1fe input: x (|x| < 2^15, s18) scaled << 8 to the s24 range of the
-//  recordings it was verified on.
+//  s1fe runs at 50 kHz (s1fe_cfg.vh = s1fe_cfg_50k.vh): hb_dec2 halves the
+//  100 kHz x stream (|x| < 2^15, s18) into the s24 input format (x << 8 at DC).
+//  s1fe needs half the ring memory at 50 kHz; the correlation engine still
+//  uses the 100 kHz SW ring and the 20 kHz MB ring.
+//  Time base: an s1fe index i is z sample i, centred on x sample 2i, x samples
+//  counted from the first one after reset. The core converts every s1fe time
+//  to the x_ts (100 kHz) domain: ts = x_ts(first x) + 2 i; differences and the
+//  rise time are doubled too, so all outputs keep 100 kHz units.
 //
 //  Outputs: event and tail records (with event ids), dispatched / late jobs,
 //  engine results + lag windows, x / y streams for verification.
@@ -209,22 +212,36 @@ module gsl_core #(
             ts_base <= x_ts; base_set <= 1'b1;
         end
 
-    wire [95:0] s1_x = {x_data[69:54], 8'd0, x_data[51:36], 8'd0,
-                        x_data[33:18], 8'd0, x_data[15:0],  8'd0};
+    wire        z_valid;
+    wire [95:0] z_data;
+    hb_dec2 u_hb (.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_data(x_data),
+                  .z_valid(z_valid), .z_data(z_data));
 
-    wire [39:0] e_idx, e_hf, e_lf, e_swon, e_mbpk, e_mbon, t_idx, t_tail;
+    wire [39:0] h_idx, h_hf, h_lf, h_swon, h_mbpk, h_mbon, h_tidx, h_ttail;   // 50 kHz indices
+    wire [15:0] h_rise;
     wire        s1_sbusy, s1_fbusy;
 
     s1fe_top #(.IW(40)) u_s1 (
-        .clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_data(s1_x),
-        .ev_valid(ev_valid), .ev_idx(e_idx), .ev_kind(ev_kind), .ev_idx_hf(e_hf), .ev_idx_lf(e_lf),
-        .ev_snr_h(ev_snr_h), .ev_snr_l(ev_snr_l), .ev_crest(ev_crest), .ev_rise(ev_rise),
-        .ev_hfx(ev_hfx), .ev_prom(ev_prom), .ev_cls(ev_cls), .ev_sw_on(e_swon),
-        .ev_mb_pk(e_mbpk), .ev_mb_on(e_mbon), .ev_nrec(ev_nrec), .ev_stop(ev_stop),
-        .tl_valid(tl_valid), .tl_idx(t_idx), .tl_tail(t_tail), .tl_cap(tl_cap),
+        .clk(clk), .rst_n(rst_n), .x_valid(z_valid), .x_data(z_data),
+        .ev_valid(ev_valid), .ev_idx(h_idx), .ev_kind(ev_kind), .ev_idx_hf(h_hf), .ev_idx_lf(h_lf),
+        .ev_snr_h(ev_snr_h), .ev_snr_l(ev_snr_l), .ev_crest(ev_crest), .ev_rise(h_rise),
+        .ev_hfx(ev_hfx), .ev_prom(ev_prom), .ev_cls(ev_cls), .ev_sw_on(h_swon),
+        .ev_mb_pk(h_mbpk), .ev_mb_on(h_mbon), .ev_nrec(ev_nrec), .ev_stop(ev_stop),
+        .tl_valid(tl_valid), .tl_idx(h_tidx), .tl_tail(h_ttail), .tl_cap(tl_cap),
         .cf_ovf_cnt(s1_cf_ovf), .tl_drop_cnt(s1_tl_drop), .cand_trig_lost(s1_trig_lost),
         .stream_busy(s1_sbusy), .feat_busy(s1_fbusy), .late_cnt(s1_late)
     );
+
+    // 50 kHz s1fe index i -> x sample 2i (the records are held while ev_valid / tl_valid is high)
+    wire [39:0] e_idx  = {h_idx[38:0],  1'b0};
+    wire [39:0] e_hf   = {h_hf[38:0],   1'b0};
+    wire [39:0] e_lf   = {h_lf[38:0],   1'b0};
+    wire [39:0] e_swon = {h_swon[38:0], 1'b0};
+    wire [39:0] e_mbpk = {h_mbpk[38:0], 1'b0};
+    wire [39:0] e_mbon = {h_mbon[38:0], 1'b0};
+    wire [39:0] t_idx  = {h_tidx[38:0], 1'b0};
+    wire [39:0] t_tail = {h_ttail[38:0], 1'b0};
+    assign ev_rise   = {h_rise[14:0], 1'b0};
 
     assign ev_ts     = ts_base + {24'd0, e_hf};
     assign ev_d_idx  = e_idx[31:0]  - e_hf[31:0];

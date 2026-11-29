@@ -1,3 +1,5 @@
+# ==== THIS FILE GOES TO: verilog/soc/Makefile  (replace the existing one) ====
+#      Windows: D:\GitHub\GSL\verilog\soc\Makefile
 # soc -- gsl_mm: gsl_core + CSR + mailbox + replay DMA (Avalon-MM), board files in board/
 #   make            build, then replay every ../core recording through gsl_mm and compare
 #                   the mailbox contents with the ../core logs (run `make` in ../core first)
@@ -12,7 +14,7 @@ DE := ../detect
 CO := ../corr
 
 RTL = gsl_mm.v gsl_mbox.v gsl_replay_dma.v $(CR)/gsl_core.v $(CR)/evt_sched.v \
-      $(FR)/replay_src.v $(FR)/timebase.v $(FR)/fe_cond.v $(FR)/mb_decim.v $(FR)/cap_ring.v \
+      $(FR)/replay_src.v $(FR)/timebase.v $(FR)/fe_cond.v $(FR)/mb_decim.v $(FR)/cap_ring.v $(FR)/hb_dec2.v \
       $(DE)/s1fe_top.v $(DE)/s1_stream.v $(DE)/s1_cand.v $(DE)/s1_feat.v $(DE)/s1_tail.v \
       $(CO)/fft_sdp_ram.v $(CO)/fft_buf_bank.v $(CO)/fft2048_twiddle_rom.v $(CO)/fft2048_bfly.v \
       $(CO)/fft2048.v $(CO)/xspec_unit.v $(CO)/xspec.v $(CO)/gcc_loader.v $(CO)/peak_search.v \

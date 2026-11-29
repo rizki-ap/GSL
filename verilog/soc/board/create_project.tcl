@@ -244,7 +244,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to DRAM_WE_N
 # (the s1fe ROMs s1fe_*.hex are opened by fixed names inside s1fe)
 foreach f {../../frontend/fe_fdelay.hex ../../frontend/decim63.hex ../../corr/tw2048_re.hex
            ../../corr/tw2048_im.hex ../../corr/rsqrt1024.hex ../../corr/xcw_100k.hex
-           ../../corr/taper256.hex ../../detect/s1fe_bq_100k.hex ../../detect/s1fe_ap.hex
+           ../../corr/taper256.hex ../../detect/s1fe_bq_50k.hex ../../detect/s1fe_ap.hex
            ../../detect/s1fe_log.hex ../../detect/s1fe_exp.hex} {
     if {![file exists $f]} {
         puts "ERROR: $f not found (in verilog/core run: make roms)"

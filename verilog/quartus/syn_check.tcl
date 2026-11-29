@@ -26,7 +26,8 @@
 #   quartus_sh  -t syn_compare.tcl gsl_core                 DE10-Standard vs DE10-Nano side by side
 # The clock constraint is written to <revision>.sdc (gsl_syn.sdc is no longer used).
 #
-# The 100 kHz build is checked (s1fe_cfg.vh = s1fe_cfg_100k.vh, xcw_100k.hex).
+# The 100 kHz build is checked: 100 kHz input and correlation (xcw_100k.hex), s1fe at 50 kHz
+# behind hb_dec2 (s1fe_cfg.vh = s1fe_cfg_50k.vh, s1fe_bq_50k.hex).
 # No board, pins or Platform Designer needed: every port except clk becomes a
 # virtual pin. The results answer: does the RTL synthesize in Quartus, does it fit
 # the board's FPGA (ALMs, M10K, DSP), and does it meet the clock.
@@ -58,6 +59,7 @@ switch -- $board {
     de10nano { set device 5CSEBA6U23I7;   set tmin -40; set tmax 100; set bname "DE10-Nano" }
 }
 set fs   100k
+set fs1  50k                          ;# s1fe sample rate (hb_dec2 output)
 
 set here [file dirname [file normalize [info script]]]
 cd $here
@@ -68,7 +70,7 @@ set fft  {corr/fft_sdp_ram.v corr/fft_buf_bank.v corr/fft2048_twiddle_rom.v corr
 set corr [concat $fft {corr/xspec_unit.v corr/xspec.v corr/gcc_loader.v corr/peak_search.v corr/gcc_engine.v}]
 set s1fe {detect/s1fe_top.v detect/s1_stream.v detect/s1_cand.v detect/s1_feat.v detect/s1_tail.v}
 set core [concat {core/gsl_core.v core/evt_sched.v frontend/replay_src.v frontend/timebase.v
-                  frontend/fe_cond.v frontend/mb_decim.v frontend/cap_ring.v} $s1fe $corr]
+                  frontend/fe_cond.v frontend/mb_decim.v frontend/cap_ring.v frontend/hb_dec2.v} $s1fe $corr]
 switch -- $top {
     gsl_mm     { set rtl [concat {soc/gsl_mm.v soc/gsl_mbox.v soc/gsl_replay_dma.v} $core]; set topfile soc/gsl_mm.v }
     gsl_core   { set rtl $core;  set topfile core/gsl_core.v }
@@ -80,18 +82,18 @@ switch -- $top {
 # ---------------- ROM files and s1fe configuration ----------------
 # The RTL opens its ROMs by name ($readmemh): copy them into the project folder.
 set roms [list frontend/fe_fdelay.hex frontend/decim63.hex corr/tw2048_re.hex corr/tw2048_im.hex \
-              corr/rsqrt1024.hex corr/xcw_$fs.hex corr/taper256.hex detect/s1fe_bq_$fs.hex \
+              corr/rsqrt1024.hex corr/xcw_$fs.hex corr/taper256.hex detect/s1fe_bq_$fs1.hex \
               detect/s1fe_ap.hex detect/s1fe_log.hex detect/s1fe_exp.hex]
 set missing {}
 foreach f $roms {
     if {[file exists [file join $V $f]]} { file copy -force [file join $V $f] $here } else { lappend missing $f }
 }
-# s1fe includes detect/s1fe_cfg.vh (found next to the source first): it must be the 100 kHz one
-if {[file exists [file join $V detect s1fe_cfg_$fs.vh]]} {
-    file copy -force [file join $V detect s1fe_cfg_$fs.vh] [file join $V detect s1fe_cfg.vh]
-} else { lappend missing detect/s1fe_cfg_$fs.vh }
+# s1fe includes detect/s1fe_cfg.vh (found next to the source first): it must be the 50 kHz one
+if {[file exists [file join $V detect s1fe_cfg_$fs1.vh]]} {
+    file copy -force [file join $V detect s1fe_cfg_$fs1.vh] [file join $V detect s1fe_cfg.vh]
+} else { lappend missing detect/s1fe_cfg_$fs1.vh }
 if {[llength $missing] > 0} {
-    post_message -type error "missing: $missing -- generate the ROMs first (python msim/run_msim.py core, or make roms in core/)"
+    post_message -type error "missing: $missing -- generate the ROMs first (make roms in core/)"
     qexit -error
 }
 
@@ -136,7 +138,7 @@ foreach {all dir name} [regexp -all -inline -line \
     set_instance_assignment -name VIRTUAL_PIN ON -to "${name}\[*\]"
     incr nvp
 }
-post_message "top $top on $bname ($device, $tmin..$tmax C): $nvp ports as virtual pins, clk at $mhz MHz ($period ns), 100 kHz build"
+post_message "top $top on $bname ($device, $tmin..$tmax C): $nvp ports as virtual pins, clk at $mhz MHz ($period ns), 100 kHz input, s1fe at 50 kHz"
 export_assignments
 
 # ---------------- run ----------------

@@ -3,7 +3,8 @@
 The Python Stage 1 shockwave / muzzle-blast classifier (`python/gs_det_events.py`, `[detection] method = classify`) as FPGA blocks. It is the event source of `../core/gsl_core.v` (it replaced the threshold detectors `sw_det` / `mb_det`). Status: RTL bit-exact against its Python model in simulation (Verilator), standalone and inside `gsl_core` / `gsl_mm`; not yet through Quartus.
 
 - **Version:** 2026-11-15 (connected to `gsl_core` 2026-11-16)
-- **Sample rate:** parameterised. `gen_s1fe.py` writes the constants for 100 kHz (`s1fe_cfg_100k.vh`), 48 kHz (`s1fe_cfg_48k.vh`) and 51.2 kHz (`s1fe_cfg_51k2.vh`, Cipatat tests). Copy the one you want to `s1fe_cfg.vh`.
+- **Sample rate:** parameterised. `gen_s1fe.py` writes the constants for 50 kHz (`s1fe_cfg_50k.vh`), 100 kHz (`s1fe_cfg_100k.vh`), 48 kHz (`s1fe_cfg_48k.vh`) and 51.2 kHz (`s1fe_cfg_51k2.vh`, Cipatat tests). Copy the one you want to `s1fe_cfg.vh`.
+- **In gsl_core (since 2026-11-30): 50 kHz**, behind the half-band ÷2 `../frontend/hb_dec2.v`; `s1fe_cfg.vh` = `s1fe_cfg_50k.vh`. Rings 2^13 (164 ms, same queue margin `SLACK` 80 ms), about half the memory of the 100 kHz build. `gsl_core` converts the 50 kHz indices to 100 kHz units.
 - **Partition:** blocks F3–F5 of `claude/fpga-processor-partition.md`. Shot assembly (SW↔MB pairing, burst rules, directions) stays on the processor (P2).
 
 ## Files

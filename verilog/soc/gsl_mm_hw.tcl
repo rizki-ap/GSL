@@ -8,7 +8,7 @@
 # resolves relative to the PROJECT directory: create_project.tcl copies
 # them into verilog/soc/board/. s1fe_cfg.vh (an `include of s1fe_top.v) is
 # added as a file; make it with `make roms` in verilog/core (or gen_s1fe.py
-# in verilog/detect, then copy s1fe_cfg_100k.vh to s1fe_cfg.vh).
+# in verilog/detect, then copy s1fe_cfg_50k.vh to s1fe_cfg.vh: s1fe runs at 50 kHz).
 # ============================================================
 package require -exact qsys 16.1
 
@@ -36,6 +36,7 @@ foreach {name path} {
     fe_cond.v             ../frontend/fe_cond.v
     mb_decim.v            ../frontend/mb_decim.v
     cap_ring.v            ../frontend/cap_ring.v
+    hb_dec2.v             ../frontend/hb_dec2.v
     s1fe_top.v            ../detect/s1fe_top.v
     s1_stream.v           ../detect/s1_stream.v
     s1_cand.v             ../detect/s1_cand.v

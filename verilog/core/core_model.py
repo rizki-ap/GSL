@@ -2,7 +2,7 @@
 """
 core_model.py -- bit-true model of gsl_core
 
-    fe_cond -> s1fe (Stage-1 events) -> evt_sched (jobs) -> gcc_engine (TDOAs)
+    fe_cond -> hb_dec2 (50 kHz) -> s1fe (Stage-1 events) -> evt_sched (jobs) -> gcc_engine (TDOAs)
             -> mb_decim (20 kHz MB stream)
 
 Library
@@ -10,9 +10,12 @@ Library
         returns dict(x, y, y_ts, events, tails, jobs, results)
     CFG (defaults, 100 kHz), CFG_KEYS (order of the testbench cfg file)
 
-Time base: x sample i has x_ts = i - 4 (fe_cond latency); s1fe indices count x
-samples from 0, so an s1fe index k is at x_ts k - 4. y sample s has
-y_ts = (sel[s] - 4) - 31 (mb_decim), i.e. y_ts = 5 s + y_ts[0].
+Time base: x sample i has x_ts = i - 4 (fe_cond latency). s1fe runs at 50 kHz on
+z = hb_dec2(x); z sample m is centred on x sample 2m. run_core returns the s1fe
+records already converted to x samples (indices, differences, rise and the
+emission frame doubled), as gsl_core outputs them, so an event index k is at
+x_ts k - 4. y sample s has y_ts = (sel[s] - 4) - 31 (mb_decim), i.e.
+y_ts = 5 s + y_ts[0].
 """
 import os
 import sys
@@ -27,6 +30,7 @@ import s1fe_model                                        # noqa: E402
 from corr_model import engine, taper_step, load_weights  # noqa: E402
 
 FS = 100000
+FS_S1 = 50000                                            # s1fe sample rate (hb_dec2 output)
 TS0 = -4                                                 # x_ts of x sample 0
 
 # det_config.ini [tdoa] (method = xcorr) at 100 kHz, PILAR-V (aperture 0.356 m):
@@ -108,6 +112,49 @@ def mb_decim_model(x):
     return y, (sel - 4) - 31, sel
 
 
+# hb_dec2: 23-tap half-band /2 (Q17, DC gain 1), non-zero taps by offset from the centre
+HB = {0: 65536, 1: 40780, 3: -11286, 5: 4602, 7: -1765, 9: 539, 11: -102}
+
+
+def hb_dec2_model(x):
+    """x: [n, 4] s18 (fe_cond). Returns z [m, 4] s24, z[m] centred on x sample 2m:
+    z[m] = sat24((sum_k h[k] x16[2m + 11 - k] + 2^8) >> 9), produced once x[2m + 11] exists."""
+    x16 = ((np.asarray(x, dtype=np.int64) + 32768) & 0xFFFF) - 32768
+    n = len(x16)
+    m = (n - 12) // 2 + 1 if n >= 12 else 0
+    h = np.zeros(23, dtype=np.int64)
+    for o, v in HB.items():
+        h[11 + o] = v
+        h[11 - o] = v
+    z = np.zeros((m, 4), dtype=np.int64)
+    idx = 2 * np.arange(m) + 11
+    for c in range(4):
+        acc = np.convolve(x16[:, c], h)[:n]
+        z[:, c] = np.clip((acc[idx] + 256) >> 9, -8388608, 8388607)
+    return z
+
+
+S1_TIME_KEYS = ('idx', 'idx_hf', 'idx_lf', 'sw_on', 'mb_pk', 'mb_on', 'rise')
+
+
+def s1_to_x(events, tails):
+    """s1fe records (50 kHz indices) -> x-sample units, as gsl_core converts them."""
+    ev = []
+    for e in events:
+        e = dict(e)
+        for k in S1_TIME_KEYS:
+            e[k] = 2 * int(e[k])
+        e['frame'] = 2 * int(e['frame']) + 11          # x frame of the z sample
+        ev.append(e)
+    tl = []
+    for t in tails:
+        t = dict(t)
+        t['idx_hf'] = 2 * int(t['idx_hf'])
+        t['tail'] = 2 * int(t['tail'])
+        tl.append(t)
+    return ev, tl
+
+
 # ----------------------------------------------------------------------
 # scheduler + engine
 # ----------------------------------------------------------------------
@@ -147,8 +194,8 @@ def job_window(j, x, y):
 def run_core(src, cfg=CFG, host_jobs=(), with_engine=True):
     x = fe_cond_model(src, cfg)
     y, y_ts, _ = mb_decim_model(x)
-    s1 = s1fe_model.S1FE(FS).run(x << 8)
-    events, tails = s1['events'], s1['tails']
+    s1 = s1fe_model.S1FE(FS_S1).run(hb_dec2_model(x))
+    events, tails = s1_to_x(s1['events'], s1['tails'])
     jobs = make_jobs(events, cfg, int(y_ts[0]), host_jobs)
     results = {}
     if with_engine:

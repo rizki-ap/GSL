@@ -103,7 +103,7 @@ One register per value, **in the same order as `core_cfg.txt`**, at `0x100 + 4·
 | 25–27 | 0x164–0x16C | `sw_band_lo`, `sw_band_hi`, `sw_floor` (bins; floor PHAT only) | 11, 11, 7 | 0, 1024, 0 |
 | 28–30 | 0x170–0x178 | `mb_band_lo`, `mb_band_hi`, `mb_floor` | 11, 11, 7 | 0, 1024, 0 |
 
-Change configuration only while `CTRL.run = 0` (followed by a soft reset). `s1fe`'s own thresholds are build-time constants (`../detect/s1fe_cfg.vh`, from `det_config.ini` through `gen_s1fe.py`).
+Change configuration only while `CTRL.run = 0` (followed by a soft reset). `s1fe`'s own thresholds are build-time constants (`../detect/s1fe_cfg.vh` = `s1fe_cfg_50k.vh`, from `det_config.ini` through `gen_s1fe.py`).
 
 ### 3.3 Mailbox RAM (0x8000 – 0xFFFF)
 
@@ -134,6 +134,8 @@ Every message starts with a header word; a message is either written completely 
 | 4–8 | relative to `idx_hf` (s32): candidate index, MB-band peak, SW onset, MB peak, MB onset |
 | 9–13 | snr_h, snr_l, crest, hf_excess, prominence (s18 sign-extended; L units, dB = L × 0.005880) |
 | 14 | rise: sum of the two middle channels' rise times, samples (rise_ms = rise / 2 / fs × 1000) |
+
+All EV / TL times are in x_ts (100 kHz) samples. s1fe runs at 50 kHz behind `hb_dec2` (since 2026-11-30), so they are even: event times, onsets and rise have 20 µs steps. Correlation results (RES) are unaffected.
 | 15 | reserved (0) |
 
 **RES (type 5):**

@@ -2,7 +2,7 @@
 
 ```
 replay_src -> timebase -> fe_cond -+-> sw_ring (8192) ------------------------+
-                                   +-> s1fe (Stage 1: SW / MB? events) --+    |
+                                   +-> hb_dec2 -> s1fe at 50 kHz --------+    |
                                    +-> mb_decim -> mb_ring (4096) -------|----+
                                                  evt_sched <-------------+    |
                                     (+ processor jobs)  -> gcc_engine <-------+
@@ -10,7 +10,9 @@ replay_src -> timebase -> fe_cond -+-> sw_ring (8192) ------------------------+
 
 - **Stage 1** is `../detect` (`s1fe`, `gs_det_events.py` method `classify`); **Stage 2** is `../corr` (`gcc_engine`, `gs_det_tdoa.py` method `xcorr`, GCC-PHAT selectable).
 - `evt_sched.v` turns events into jobs: one SW job per SW event, one MB job per enabled band per MB? event, plus jobs the processor submits (MB retries). Spec: `../docs/fpga_blocks.md` §3.1.
-- **Version:** 2026-11-16.
+- **s1fe at 50 kHz (2026-11-30):** `hb_dec2` halves the 100 kHz stream before s1fe (`s1fe_cfg.vh` = `s1fe_cfg_50k.vh`), which halves the s1fe rings (2^13 instead of 2^14 for the same 164 ms) and frees about 130 M10K for the processor system. The correlation engine keeps the 100 kHz SW ring and the 20 kHz MB ring. `gsl_core` doubles every s1fe time (index, differences, rise), so all outputs stay in 100 kHz units (even values: 20 µs resolution for event times and onsets; TDOAs are not affected).
+- `cmp_python50.py`: shots found with the 50 kHz chain vs Python Stage 1 at 100 kHz (and vs the old 100 kHz s1fe).
+- **Version:** 2026-11-30.
 
 ```
 make                      # Cipatat shot-01, 04, 15, 17 (first 3 s) -> gsl_core: PASSED
@@ -23,7 +25,8 @@ make WAVS="x.wav" DUR=0   # any 4-channel recording, resampled to 100 kHz
 |---|---|
 | `gsl_core.v` | Top of the detection path |
 | `evt_sched.v` | Event ids, jobs from events and from the processor, ring deadlines |
-| `core_model.py` | Bit-true model of the whole core: `fe_cond`, `mb_decim`, `s1fe_model`, scheduler, `corr_model.engine`; default configuration `CFG` |
+| `core_model.py` | Bit-true model of the whole core: `fe_cond`, `mb_decim`, `hb_dec2`, `s1fe_model` (50 kHz), scheduler, `corr_model.engine`; default configuration `CFG` |
+| `cmp_python50.py` | 50 kHz Stage-1 chain vs Python Stage 1 (shots, onsets) |
 | `core_check.py` | `prepare` (recordings → stimuli, processor jobs, `core_cfg.txt`) and `check` (bit-exact + TDOA vs `gs_det_tdoa.xcorr_tdoa`) |
 | `tb_gsl_core.v` | Testbench: plays a recording, submits processor jobs, logs streams and every record |
 | `Makefile` | `make`, `roms`, `prepare`, `sim`, `check` |

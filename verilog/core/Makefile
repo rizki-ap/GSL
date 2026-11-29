@@ -1,4 +1,6 @@
-# core -- gsl_core: fe_cond + s1fe (Stage-1 events) + evt_sched + gcc_engine (Stage-2 TDOAs)
+# ==== THIS FILE GOES TO: verilog/core/Makefile  (replace the existing one) ====
+#      Windows: D:\GitHub\GSL\verilog\core\Makefile
+# core -- gsl_core: fe_cond + hb_dec2 + s1fe at 50 kHz (Stage-1 events) + evt_sched + gcc_engine (Stage-2 TDOAs)
 #   make WAVS="a.wav b.wav"   prepare -> build -> simulate every recording -> check
 #   make prepare              recordings -> 100 kHz s16 stimuli, processor jobs, core_cfg.txt
 #   make sim                  simulate every recording in core_list.txt
@@ -20,7 +22,7 @@ DE := ../detect
 CO := ../corr
 
 RTL = gsl_core.v evt_sched.v \
-      $(FR)/replay_src.v $(FR)/timebase.v $(FR)/fe_cond.v $(FR)/mb_decim.v $(FR)/cap_ring.v \
+      $(FR)/replay_src.v $(FR)/timebase.v $(FR)/fe_cond.v $(FR)/mb_decim.v $(FR)/cap_ring.v $(FR)/hb_dec2.v \
       $(DE)/s1fe_top.v $(DE)/s1_stream.v $(DE)/s1_cand.v $(DE)/s1_feat.v $(DE)/s1_tail.v \
       $(CO)/fft_sdp_ram.v $(CO)/fft_buf_bank.v $(CO)/fft2048_twiddle_rom.v $(CO)/fft2048_bfly.v \
       $(CO)/fft2048.v $(CO)/xspec_unit.v $(CO)/xspec.v $(CO)/gcc_loader.v $(CO)/peak_search.v \
@@ -32,10 +34,10 @@ all: prepare sim check
 roms:
 	cd $(FR) && $(PY) gen_stream_coef.py
 	$(MAKE) -C $(CO) roms
-	cd $(DE) && $(PY) gen_s1fe.py && cp s1fe_cfg_100k.vh s1fe_cfg.vh
+	cd $(DE) && $(PY) gen_s1fe.py && cp s1fe_cfg_50k.vh s1fe_cfg.vh
 	cp $(FR)/fe_fdelay.hex $(FR)/decim63.hex $(CO)/tw2048_re.hex $(CO)/tw2048_im.hex \
 	   $(CO)/rsqrt1024.hex $(CO)/xcw_100k.hex $(CO)/taper256.hex \
-	   $(DE)/s1fe_bq_100k.hex $(DE)/s1fe_ap.hex $(DE)/s1fe_log.hex $(DE)/s1fe_exp.hex .
+	   $(DE)/s1fe_bq_50k.hex $(DE)/s1fe_ap.hex $(DE)/s1fe_log.hex $(DE)/s1fe_exp.hex .
 
 prepare: roms
 	$(PY) core_check.py prepare $(WAVS) --t0 $(T0) --dur $(DUR)
