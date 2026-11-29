@@ -6,9 +6,9 @@
 #
 #   source gsl_sc.tcl
 #   gsl_info                          ;# detector ID, version, status
-#   gsl_load rec/core_shot-01_100k.bin            ;# load a recording; the Nios V program starts it
-#   gsl_wait_dump log/shot-01_100k.bin          ;# wait for the result log and save it
-#   gsl_run shot-01_100k                        ;# both: rec/core_shot-01_100k.bin -> log/shot-01_100k.bin
+#   gsl_load rec/core_rec-m16_100k.bin            ;# load a recording; the Nios V program starts it
+#   gsl_wait_dump log/rec-m16_100k.bin          ;# wait for the result log and save it
+#   gsl_run rec-m16_100k                        ;# both: rec/core_rec-m16_100k.bin -> log/rec-m16_100k.bin
 #
 # Addresses are as seen by the JTAG-to-Avalon master: SDRAM at 0x0C000000,
 # detector registers at 0x08000000 (readme.md, step 2).

@@ -15,7 +15,7 @@ replay_src -> timebase -> fe_cond -+-> sw_ring (8192) ------------------------+
 - **Version:** 2026-11-30.
 
 ```
-make                      # Cipatat shot-01, 04, 15, 17 (first 3 s) -> gsl_core: PASSED
+make                      # Cipatat rec-m16, rec-minimi, rec-ak47-2, rec-ak47-3 (first 3 s) -> gsl_core: PASSED
 make WAVS="x.wav" DUR=0   # any 4-channel recording, resampled to 100 kHz
 ```
 
@@ -35,10 +35,10 @@ make WAVS="x.wav" DUR=0   # any 4-channel recording, resampled to 100 kHz
 
 | Recording (100 kHz) | Events (SW / MB?) | Jobs (from the processor) | Bit-exact |
 |---|---|---|---|
-| Cipatat shot-01, 2.0 s | 9 (1 / 1) | 5 (2) | streams, events, tails, jobs, results, lag windows |
-| shot-04, 3.0 s | 25 (5 / 6) | 24 (7) | all |
-| shot-15, 5.5 s | 25 (2 / 11) | 36 (12) | all |
-| shot-17, 3.4 s | 22 (2 / 7) | 24 (8) | all |
+| Cipatat rec-m16, 2.0 s | 9 (1 / 1) | 5 (2) | streams, events, tails, jobs, results, lag windows |
+| rec-minimi, 3.0 s | 25 (5 / 6) | 24 (7) | all |
+| rec-ak47-2, 5.5 s | 25 (2 / 11) | 36 (12) | all |
+| rec-ak47-3, 3.4 s | 22 (2 / 7) | 24 (8) | all |
 
 No late job, overflow, underflow, result error or `s1fe` late candidate in any run.
 
@@ -50,6 +50,6 @@ No late job, overflow, underflow, result error or `s1fe` late candidate in any r
 | MB band A, full and ½ window | 3–6 / 6.3 µs (one 28 µs case) | same |
 | MB band B (150–1000 Hz) | 12–28 / 37.5 µs | same or smaller in most cases |
 
-- One ½-window MB job in shot-15 picked the other of two nearly equal correlation peaks one period apart (−0.92 vs +0.93 ms on one pair); its closure (1.9 ms) flags it, so the processor discards it.
+- One ½-window MB job in rec-ak47-2 picked the other of two nearly equal correlation peaks one period apart (−0.92 vs +0.93 ms on one pair); its closure (1.9 ms) flags it, so the processor discards it.
 - Band B differs because the FPGA band-passes the tapered window in the frequency domain while the Python code filters the whole recording and then tapers; at 150 Hz the filter's impulse response is as long as the window.
-- Many shot-15 MB? events are not usable blasts (closure of hundreds of µs in Python too); they are excluded above.
+- Many rec-ak47-2 MB? events are not usable blasts (closure of hundreds of µs in Python too); they are excluded above.

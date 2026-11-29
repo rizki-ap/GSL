@@ -125,10 +125,10 @@ Results on the 9 Cipatat development cuts at 51.2 kHz:
 - **Onsets of the matching shots:** median 0.04 ms, max 2.6 ms.
 
 The two differences are borderline cases where Python itself changes with the sample rate:
-- **shot-04, round 3** (800 rpm burst): the FPGA rise time is 0.098 ms vs Python 0.117 ms (limit 0.10), so a blast with a sharp front becomes an SW and round 3 stays SW-only. Python at 100 kHz loses rounds 2 and 3 instead.
-- **shot-17, round 2:** the blast picked is 2.1 ms later; it lies in round 1's blast decay.
+- **rec-minimi, round 3** (800 rpm burst): the FPGA rise time is 0.098 ms vs Python 0.117 ms (limit 0.10), so a blast with a sharp front becomes an SW and round 3 stays SW-only. Python at 100 kHz loses rounds 2 and 3 instead.
+- **rec-ak47-3, round 2:** the blast picked is 2.1 ms later; it lies in round 1's blast decay.
 
-Resampled to 100 kHz and 48 kHz (shot-01, 04, 15, 17): same picture.
+Resampled to 100 kHz and 48 kHz (rec-m16, rec-minimi, rec-ak47-2, rec-ak47-3): same picture.
 
 ### Known differences from the Python code
 - **Causal filters.** Python filters zero-phase. The FPGA removes a constant group delay per band, but the delay varies inside a band: the MB envelope can be a few ms late for low-frequency (large-calibre, distant) blasts. The rise time is measured on a causal broadband signal.

@@ -211,8 +211,8 @@ With the Nios V system on top (Nios V/m + 128 KB code RAM ≈ 105 M10K) that is 
 | `fft2048` | `corr/` (`make fft`) | DC, tones, complex, IFFT round trip vs double DFT | bit-exact; SNR 82–101 dB |
 | `s1fe` | `detect/` | Cipatat cuts at 51.2 / 100 / 48 kHz, every event and tail record | bit-exact; same shots as Python on 7 of 9 cuts |
 | `gcc_engine` | `corr/` (`make`) | 9 synthetic jobs: SW / MB, each weight bank, taper on / off, ring wrap, quiet input, dead channel, PHAT | bit-exact; TDOA = `xcorr_tdoa` within one 1/16-sample step |
-| `gsl_core` | `core/` (`make`) | Cipatat shot-01, 04, 15, 17 at 100 kHz (2–5.5 s each) with processor jobs | streams, events, jobs, results, lag windows bit-exact; no late job or overflow |
-| `gsl_mm` | `soc/` (`make`) | shot-01 and shot-04 through the replay DMA, CSR (incl. processor jobs) and mailbox; slow-processor overflow test | mailbox contents identical to `core/`, same order; overflow drops whole messages only |
+| `gsl_core` | `core/` (`make`) | Cipatat rec-m16, rec-minimi, rec-ak47-2, rec-ak47-3 at 100 kHz (2–5.5 s each) with processor jobs | streams, events, jobs, results, lag windows bit-exact; no late job or overflow |
+| `gsl_mm` | `soc/` (`make`) | rec-m16 and rec-minimi through the replay DMA, CSR (incl. processor jobs) and mailbox; slow-processor overflow test | mailbox contents identical to `core/`, same order; overflow drops whole messages only |
 
 **TDOA vs Python on the same windows** (`core/`, refined as on the processor): SW and MB band A agree within a few 1/16-sample steps (SW ≤ 4.4 µs, MB band A ≤ 6.3 µs) with the same or smaller closure residual. MB band B (150–1000 Hz) differs by up to ~38 µs: the FPGA band-passes the tapered window in the frequency domain, the Python code filters the whole recording and then tapers; at 150 Hz the filter's impulse response is as long as the window. The FPGA closure is the same or smaller in most cases.
 

@@ -11,8 +11,8 @@ Two ways of making the events (--methods, default both):
          cleaned of the recording's noise (40 Hz high-pass + spectral subtraction, 20 ms
          frames: residual noise 8-28 dB below the bed):
            SW track  from the SW to the end of the shot's echo coda (found from the band
-                     levels; 0.5 s for shot-01, 1.5 s for shot-02, beyond the file end for
-                     shot-06), with its ground reflection; the MB core is removed and the coda
+                     levels; 0.5 s for rec-m16, 1.5 s for rec-ak47, beyond the file end for
+                     rec-steyr), with its ground reflection; the MB core is removed and the coda
                      around it crossfaded in. The N-wave and the first 10 ms scale with the SW;
                      the later coda (terrain echoes of the shock along the whole trajectory)
                      keeps its recorded level (--coda-scaling sw: scales with the SW too)
@@ -39,16 +39,16 @@ recording. The same bed (same seed) is used for both methods of a scene.
 
 The scene keeps everything else of the source shot: calibre, azimuth, elevation, air
 temperature, bullet side and the PILAR-V geometry. The SW is placed at the source's SW time
-(1.70 s for shot-01); the file is as long as the source cut (or longer if the MB needs it).
+(1.70 s for rec-m16); the file is as long as the source cut (or longer if the MB needs it).
 
 Output (in --out):
   <name>_<method>.wav   4 ch, 51 200 Hz, PCM_24, Cipatat full-scale units (1 FS = 1520 Pa)
   <name>_<method>.json  scene and ground truth (arrival times per channel, TDOAs, SW peak,
                         T_N, MB peak, scaling used, noise source)
-  synth_summary.csv (all source shots in the folder), synth_overview_shot-NN.png
+  synth_summary.csv (all source shots in the folder), synth_overview_rec-<weapon>.png
 
 Usage
-  python util_gen_cipatat_synth.py                                  # shot-01, default scenes
+  python util_gen_cipatat_synth.py                                  # rec-m16, default scenes
   python util_gen_cipatat_synth.py --shot 02 --scenes 306:20 100:5 300:10 300:40 440:20 60:10
                                                                     # D:b pairs in metres
   python util_gen_cipatat_synth.py --methods real --seed 7
@@ -72,16 +72,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gs_gen_physic as gp                      # noqa: E402
 import util_gen_cipatat_clean as C              # noqa: E402
+from util_cipatat_names import rec_name, shot_id  # noqa: E402
 
 FS = C.FS
 DEFAULT_SCENES = [("ctrl", 306, 20), ("near", 100, 5), ("mid", 300, 10), ("mid", 300, 40),
                   ("far", 600, 20), ("close", 60, 10)]
 SW_PRE = 0.001                          # SW track starts this long before the SW onset (s)
-MB_PRE, MB_POST = 0.010, 0.200          # MB track: blast + its own early echoes (shot-06: +140 ms) (s)
+MB_PRE, MB_POST = 0.010, 0.200          # MB track: blast + its own early echoes (rec-steyr: +140 ms) (s)
 CODA_MIN_S = 0.15                       # SW echo coda length after the SW, at least (s)
 CODA_SPLIT_S = (0.010, 0.020)           # SW track: scaled like the SW before, like the coda after (s)
 CODA_TOL_DB = 2.0                       # coda ends when both bands stay within this of the floor
-CIPATAT_ARRAY_HEIGHT_M = 1.25           # sound/Cipatat/metadata.md: 1.2-1.3 m
+CIPATAT_ARRAY_HEIGHT_M = 1.25           # sound/Cipatat_ori/metadata.md: 1.2-1.3 m
 MAX_ABS_BOOST_DB = 6.0
 NPER = 1024     # spectral subtraction: 20 ms frames (50 Hz bins), so that the strong wind below
                 # 150 Hz does not leak into the 150-1000 Hz bins of the muzzle blast
@@ -129,8 +130,8 @@ def stretch(seg, r, up=16):
 def coda_end(x, t_sw, t_mb, blk_s=0.05, hold_s=0.3):
     """End (s) of the shot's echo coda: the first time after the MB from which the 150-1000 Hz
     and 1-4 kHz levels (50 ms blocks, channel mean) stay, averaged over hold_s, within
-    CODA_TOL_DB of their pre-shot median. Some recordings ring for over a second (shot-02:
-    SW echoes from the terrain for ~1.5 s; shot-06: longer than the file), others are quiet
+    CODA_TOL_DB of their pre-shot median. Some recordings ring for over a second (rec-ak47:
+    SW echoes from the terrain for ~1.5 s; rec-steyr: longer than the file), others are quiet
     after ~0.5 s. If the coda does not end inside the file, the end of the file is returned."""
     blk, nh = int(blk_s * FS), int(round(hold_s / blk_s))
     exc = []
@@ -145,7 +146,7 @@ def coda_end(x, t_sw, t_mb, blk_s=0.05, hold_s=0.3):
     for k in range(k0, len(e) - nh):
         if e[k:k + nh].mean() <= CODA_TOL_DB:
             return float(t[k])
-    # the coda outlasts the file (shot-06: still +11 dB at 3 s after the SW): the whole rest of
+    # the coda outlasts the file (rec-steyr: still +11 dB at 3 s after the SW): the whole rest of
     # the file is shot, and only the part before the SW is noise
     return float(len(x) / FS - 0.05)
 
@@ -224,10 +225,10 @@ def jd(o):
 # ---------------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description="Cipatat shot moved to a new D / b, with the recording's noise.")
-    ap.add_argument("--shot", default="01")
+    ap.add_argument("--shot", default="01", help="shot number or rec- name, e.g. 02 or rec-ak47")
     ap.add_argument("--scenes", nargs="*", default=None, help="D:b pairs in metres (default: a small set)")
     ap.add_argument("--methods", nargs="*", default=["real", "model"], choices=["real", "model"])
-    ap.add_argument("--in", dest="in_dir", default=os.path.join(HERE, "..", "sound", "Cipatat"))
+    ap.add_argument("--in", dest="in_dir", default=os.path.join(HERE, "..", "sound", "Cipatat_ori"))
     ap.add_argument("--out", dest="out_dir", default=os.path.join(HERE, "..", "sound", "Cipatat_synth"))
     ap.add_argument("--config", default=os.path.join(HERE, "gen_config.ini"))
     ap.add_argument("--seed", type=int, default=1)
@@ -236,10 +237,12 @@ def main():
                          "default) or scales with the SW at the array (sw)")
     ap.add_argument("--no-plot", action="store_true")
     a = ap.parse_args()
+    a.shot = shot_id(a.shot)
+    rec = rec_name(a.shot)
 
     sc0 = C.SCENES[a.shot]
     if len(sc0["ev"]) != 1 or sc0["ev"][0][1] is None:
-        sys.exit(f"shot-{a.shot}: needs a single shot with a muzzle blast in the file")
+        sys.exit(f"{rec}: needs a single shot with a muzzle blast in the file")
     if a.scenes:
         scenes = []
         for s in a.scenes:
@@ -285,7 +288,7 @@ def main():
     t_coda = coda_end(x, t_sw_file, t_mb_file)
     ivs = noise_intervals(n0, t_sw_file, t_coda)
     if not ivs:
-        sys.exit(f"shot-{a.shot}: no noise-only part longer than 0.3 s in the file")
+        sys.exit(f"{rec}: no noise-only part longer than 0.3 s in the file")
     xh = hp(x)
     npsd = noise_psd_per_channel(xh, ivs)
 
@@ -325,7 +328,7 @@ def main():
 
     rows, overview = [], []
     for k, (tag, D, b) in enumerate(scenes):
-        name = f"shot-{a.shot}_D{int(round(D)):03d}_b{int(round(b)):02d}"
+        name = f"{rec}_D{int(round(D)):03d}_b{int(round(b)):02d}"
         sc = dict(sc0, D=D, b=b)
         try:
             y_sw, t0_sw, gt_sw, m_sw = model_event(base, sc, side, "shockwave", amp_sw, dur_sw, True)
@@ -413,7 +416,7 @@ def main():
             meta = dict(
                 generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 generator="util_gen_cipatat_synth.py", method=method,
-                source_recording=f"shot-{a.shot}_audio_4ch_cut.wav", wav_file=fn + ".wav",
+                source_recording=f"{rec}_audio_4ch_cut.wav", wav_file=fn + ".wav",
                 format=dict(channels=nch, sample_rate_hz=FS, subtype="PCM_24", samples=n,
                             value_scale=f"full scale = {C.FS_PA:g} Pa (estimate)"),
                 scene=dict(weapon=sc0["weapon"], calibre=sc0["cal"], azimuth_deg=sc0["az"], elevation_deg=sc0["el"],
@@ -434,7 +437,7 @@ def main():
                 source_measured=dict(sw_peak_pa=sw0["measured"]["peak_pa"], sw_T_N_s=sw0["measured"]["T_N_s"],
                                      mb_peak_pa=mb0["measured"]["peak_pa"]),
                 scaling=scaling,
-                noise=dict(source=f"shot-{a.shot}_audio_4ch_cut.wav, noise-only parts (before the SW and after "
+                noise=dict(source=f"{rec}_audio_4ch_cut.wav, noise-only parts (before the SW and after "
                                   "the shot's echo coda)", coda_end_s=t_coda, coda_runs_to_file_end=bool(t_coda >= n0 / FS - 0.06),
                            intervals_s=ivs, pieces_start_len_s=pieces, crossfade_s=0.05, seed=a.seed + 1000 * k),
                 peak_fs=peak)
@@ -457,27 +460,27 @@ def main():
     old = []
     if os.path.exists(path):
         with open(path, newline="") as fh:
-            old = [r for r in csv.DictReader(fh) if not r["file"].startswith(f"shot-{a.shot}_")]
+            old = [r for r in csv.DictReader(fh) if not r["file"].startswith(f"{rec}_")]
     with open(path, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(sorted(old + rows, key=lambda r: r["file"]))
     if not a.no_plot:
         plot_overview(x, t_sw_file, t_mb_file, overview,
-                      os.path.join(a.out_dir, f"synth_overview_shot-{a.shot}.png"), a.shot)
+                      os.path.join(a.out_dir, f"synth_overview_{rec}.png"), a.shot)
 
 
 def plot_overview(x, t_sw, t_mb, items, path, shot):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    rows = [(f"shot-{shot} (recording)", x, t_sw, t_mb)] + [(fn, out, ts, tm) for fn, out, _, ts, tm in items]
+    rows = [(f"{rec_name(shot)} (recording)", x, t_sw, t_mb)] + [(fn, out, ts, tm) for fn, out, _, ts, tm in items]
     fig, ax = plt.subplots(len(rows), 3, figsize=(14, 1.6 * len(rows)), squeeze=False,
                            gridspec_kw=dict(width_ratios=[3, 1.2, 1.6]))
     for r, (lab, y, ts, tm) in enumerate(rows):
         t = np.arange(len(y)) / FS
         ax[r, 0].plot(t, y[:, 0] * C.FS_PA, lw=0.4, color="k")
-        ax[r, 0].set_ylabel(lab.replace("shot-", "").replace("_", "\n", 1), fontsize=7)
+        ax[r, 0].set_ylabel(lab.replace("rec-", "").replace("_", "\n", 1), fontsize=7)
         yh = hp(y, 100.0)
         i0, i1 = int((ts - 0.0005) * FS), int((ts + 0.004) * FS)
         ax[r, 1].plot((np.arange(i0, i1) / FS - ts) * 1e3, yh[i0:i1, 0] * C.FS_PA, color="C0", lw=0.9)

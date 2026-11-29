@@ -28,13 +28,13 @@ cd ../soc && make            # build, every core recording + overflow test; ends
 
 | Check | Result |
 |---|---|
-| Cipatat shot-01 (2.0 s, 2 processor jobs) | 779 log lines identical to `../core`, same order; x / y streams byte-identical |
-| Cipatat shot-04 (3.0 s, 7 processor jobs) | 3066 log lines identical, same order; x / y streams byte-identical |
+| Cipatat rec-m16 (2.0 s, 2 processor jobs) | 779 log lines identical to `../core`, same order; x / y streams byte-identical |
+| Cipatat rec-minimi (3.0 s, 7 processor jobs) | 3066 log lines identical, same order; x / y streams byte-identical |
 | Health | no mailbox drops, late jobs, overflows, underflows, result errors or `s1fe` late candidates |
-| Overflow (shot-04, processor 20000 cycles slower per word, no processor jobs) | 11 messages dropped and counted; 8 of 17 results arrived, all complete and identical |
-| `board/board_check.py selftest` on the raw mailbox words of shot-01 | PASS |
+| Overflow (rec-minimi, processor 20000 cycles slower per word, no processor jobs) | 11 messages dropped and counted; 8 of 17 results arrived, all complete and identical |
+| `board/board_check.py selftest` on the raw mailbox words of rec-m16 | PASS |
 
-shot-15 and shot-17 pass in `../core` but were not run through `gsl_mm` (simulation time).
+rec-ak47-2 and rec-ak47-3 pass in `../core` but were not run through `gsl_mm` (simulation time).
 
 ## Notes
 

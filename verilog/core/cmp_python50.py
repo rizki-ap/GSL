@@ -11,7 +11,7 @@ per recording (resampled to 100 kHz as core_check.py does, through the fe_cond m
 
 and compares the shots (class, SW / MB times within 2 ms) and the FPGA onsets.
 
-    python cmp_python50.py ../../sound/Cipatat/shot-0[1-6]_audio_4ch_cut.wav ...
+    python cmp_python50.py ../../sound/Cipatat_ori/rec-m16_audio_4ch_cut.wav ...
 """
 import argparse
 import os

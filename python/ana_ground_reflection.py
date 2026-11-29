@@ -18,12 +18,13 @@ Array height, independent of the trajectory: for a flat ground the reflection de
 (phi: grazing angle of the shock front on the ground).
 
 Usage
-  python ana_ground_reflection.py                    # ../sound/Cipatat + ../sound/Cipatat_clean
+  python ana_ground_reflection.py                    # ../sound/Cipatat_ori + ../sound/Cipatat_clean
   python ana_ground_reflection.py --csv out.csv
 """
 import argparse, csv, json, os
 import numpy as np
 import soundfile as sf
+from util_cipatat_names import rec_name
 from scipy.signal import butter, sosfiltfilt, resample_poly
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,15 +72,15 @@ def measure(real_wav, clean_wav, clean_json):
 
 def main():
     ap = argparse.ArgumentParser(description="Ground-reflected shockwave in the Cipatat recordings.")
-    ap.add_argument("--real", default=os.path.join(HERE, "..", "sound", "Cipatat"))
+    ap.add_argument("--real", default=os.path.join(HERE, "..", "sound", "Cipatat_ori"))
     ap.add_argument("--clean", default=os.path.join(HERE, "..", "sound", "Cipatat_clean"))
     ap.add_argument("--csv", default=None)
     a = ap.parse_args()
     rows = []
     for sh in ("01", "02", "03", "04", "05", "06", "15", "16", "17"):
-        res = measure(os.path.join(a.real, f"shot-{sh}_audio_4ch_cut.wav"),
-                      os.path.join(a.clean, f"shot-{sh}_audio_4ch_clean.wav"),
-                      os.path.join(a.clean, f"shot-{sh}_audio_4ch_clean.json"))
+        res = measure(os.path.join(a.real, f"{rec_name(sh)}_audio_4ch_cut.wav"),
+                      os.path.join(a.clean, f"{rec_name(sh)}_audio_4ch_clean.wav"),
+                      os.path.join(a.clean, f"{rec_name(sh)}_audio_4ch_clean.json"))
         for e in res:
             ch = e["channels"]
             row = dict(shot=sh, event=e["event"],

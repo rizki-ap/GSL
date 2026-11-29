@@ -1,3 +1,5 @@
+# ==== THIS FILE GOES TO: verilog/detect/Makefile  (replace the existing one) ====
+#      Windows: D:\GitHub\GSL\verilog\detect\Makefile
 # verilog/detect -- Stage-1 feature front end
 #   make gen                      constants, coefficient ROMs, s1fe_cfg_<fs>.vh (100k, 48k, 51k2)
 #   make compare                  FPGA model vs python/gs_det_events.py on the Cipatat development cuts
@@ -7,11 +9,11 @@
 
 PY  ?= python3
 SIM ?= verilator
-CIP  = ../../sound/Cipatat
-DEV  = $(CIP)/shot-01_audio_4ch_cut.wav $(CIP)/shot-02_audio_4ch_cut.wav $(CIP)/shot-03_audio_4ch_cut.wav \
-       $(CIP)/shot-04_audio_4ch_cut.wav $(CIP)/shot-05_audio_4ch_cut.wav $(CIP)/shot-06_audio_4ch_cut.wav \
-       $(CIP)/shot-15_audio_4ch_cut.wav $(CIP)/shot-16_audio_4ch_cut.wav $(CIP)/shot-17_audio_4ch_cut.wav
-WAV ?= $(CIP)/shot-01_audio_4ch_cut.wav
+CIP  = ../../sound/Cipatat_ori
+DEV  = $(CIP)/rec-m16_audio_4ch_cut.wav $(CIP)/rec-ak47_audio_4ch_cut.wav $(CIP)/rec-dragunov_audio_4ch_cut.wav \
+       $(CIP)/rec-minimi_audio_4ch_cut.wav $(CIP)/rec-ax338_audio_4ch_cut.wav $(CIP)/rec-steyr_audio_4ch_cut.wav \
+       $(CIP)/rec-ak47-2_audio_4ch_cut.wav $(CIP)/rec-m16-2_audio_4ch_cut.wav $(CIP)/rec-ak47-3_audio_4ch_cut.wav
+WAV ?= $(CIP)/rec-m16_audio_4ch_cut.wav
 FRAME_DIV ?= 700
 
 .PHONY: gen compare check check-all clean

@@ -86,7 +86,7 @@ CONVOLUTIVE = ("room", "echoes")
 SCALED_BY_SNR = ("colored", "wind", "tones", "chirps", "diffuse", "real")
 
 # Defaults of each [noise.<layer>] section. Levels roughly follow the Cipatat test range
-# (sound/Cipatat/metadata.md, background noise of shot-03, scaled down to a quieter day).
+# (sound/Cipatat_ori/metadata.md, background noise of rec-dragunov, scaled down to a quieter day).
 LAYER_DEFAULTS = {
     "room":     dict(rt60="1.25", drr_db="10.0"),
     "echoes":   dict(n="3", delay_ms="20, 400", gain="0.05, 0.25", lowpass_hz="3000",

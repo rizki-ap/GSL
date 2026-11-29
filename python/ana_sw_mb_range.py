@@ -5,7 +5,7 @@ ana_sw_mb_range.py
 Finds the shockwave (SW) and muzzle blast (MB) in each recording by band-pass
 filtering, measures the SW->MB delay Dt, and converts Dt to shooter range with
 a drag-aware ballistic model. If the folder has a metadata.md (like
-sound/Cipatat/metadata.md), the computed range is compared with the reference.
+sound/Cipatat_ori/metadata.md), the computed range is compared with the reference.
 
 Detection (blind -- does NOT use the reference distance)
 --------------------------------------------------------
@@ -28,12 +28,12 @@ approximate public values chosen independently of the generator's library.
 
 Usage
 -----
-  python ana_sw_mb_range.py ..\\sound\\Cipatat                  # every *.wav + metadata.md
-  python ana_sw_mb_range.py ..\\sound\\Cipatat -c 349           # speed of sound (default 347 m/s)
+  python ana_sw_mb_range.py ..\\sound\\Cipatat_ori                  # every *.wav + metadata.md
+  python ana_sw_mb_range.py ..\\sound\\Cipatat_ori -c 349           # speed of sound (default 347 m/s)
   python ana_sw_mb_range.py shot.wav -cal 7.62x54R -b 10       # single file, no metadata
-  python ana_sw_mb_range.py ..\\sound\\Cipatat -plot            # also save per-file plots
-  python ana_sw_mb_range.py ..\\sound\\Cipatat -v               # list every classified event
-  python ana_sw_mb_range.py ..\\sound\\Cipatat -max_caliber_mm 12.7   # development set only
+  python ana_sw_mb_range.py ..\\sound\\Cipatat_ori -plot            # also save per-file plots
+  python ana_sw_mb_range.py ..\\sound\\Cipatat_ori -v               # list every classified event
+  python ana_sw_mb_range.py ..\\sound\\Cipatat_ori -max_caliber_mm 12.7   # development set only
 
 Output: a table on screen, plus sw_mb_range_results.md / .csv and
 sw_mb_range_overview.png in the folder of the first wav (or -o DIR).
@@ -160,11 +160,18 @@ def caliber_mm(text):
 
 
 def meta_for(meta, name):
-    """Metadata row of a wav, falling back to the base shot for duplicates (shot-06a -> shot-06)."""
+    """Metadata row of a wav, falling back to the base recording for duplicates
+    (rec-steyr-2, the SW-only cut of rec-steyr, -> rec-steyr; old names: shot-06a -> shot-06)."""
     if name in meta:
         return meta[name]
-    alt = re.sub(r"^(shot-\d+)[a-z]_", r"\1_", name)
-    return meta.get(alt, {})
+    return meta.get(base_name(name), {})
+
+
+def base_name(name):
+    """rec-steyr-2_audio_4ch_cut.wav -> rec-steyr_audio_4ch_cut.wav (old: shot-06a_ -> shot-06_)."""
+    if name.startswith("shot-"):
+        return re.sub(r"^(shot-\d+)[a-z]_", r"\1_", name)
+    return re.sub(r"^(rec-.+?)-\d+_", r"\1_", name)
 
 
 def read_metadata(path):
@@ -174,7 +181,7 @@ def read_metadata(path):
         return meta
     for line in open(path, encoding="utf-8"):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 10 or not cells[1].lower().startswith("shot-"):
+        if len(cells) < 10 or not cells[1].lower().startswith(("shot-", "rec-")):
             continue
         wav = cells[1].split()[0]
 
@@ -232,8 +239,8 @@ def main():
         det = detect(x, fs, verbose=args.v, mb_in_tail=args.mb_in_tail)
         m = meta.get(name, {})
         dup_of = None
-        if not m:                                            # e.g. shot-06a -> shot-06
-            alt = re.sub(r"^(shot-\d+)[a-z]_", r"\1_", name)
+        if not m:                                            # e.g. rec-steyr-2 -> rec-steyr
+            alt = base_name(name)
             if alt != name and alt in meta:
                 m, dup_of = meta[alt], alt
         key = ballistic_key(m.get("caliber", "")) if m else args.cal

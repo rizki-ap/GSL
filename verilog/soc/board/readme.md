@@ -146,22 +146,22 @@ python3 board_check.py prepare        # needs ../../core prepared: make prepare 
 cd <full path to>/verilog/soc/board
 source gsl_sc.tcl
 gsl_info                 ;# gsl_mm ID 0x47534C32 (ok) ...
-gsl_run shot-01_100k     ;# load, replay in real time, save log/shot-01_100k.bin
+gsl_run rec-m16_100k     ;# load, replay in real time, save log/rec-m16_100k.bin
 ```
 
 The Nios V terminal shows the replay and a summary. Then:
 
 ```bash
-python3 board_check.py check shot-01_100k   # ends: shot-01_100k: PASS - identical to simulation
+python3 board_check.py check rec-m16_100k   # ends: rec-m16_100k: PASS - identical to simulation
 ```
 
-Every recording of `../../core/core_list.txt`: in System Console `foreach n {shot-01_100k shot-04_100k shot-15_100k shot-17_100k} { gsl_run $n }`, then `for n in shot-01_100k shot-04_100k shot-15_100k shot-17_100k; do python3 board_check.py check $n; done`. The checks need the `verilog/core` simulation outputs (`make` there). The bring-up program submits no processor jobs; `board_check.py` leaves the simulation's processor-job lines out of the comparison.
+Every recording of `../../core/core_list.txt`: in System Console `foreach n {rec-m16_100k rec-minimi_100k rec-ak47-2_100k rec-ak47-3_100k} { gsl_run $n }`, then `for n in rec-m16_100k rec-minimi_100k rec-ak47-2_100k rec-ak47-3_100k; do python3 board_check.py check $n; done`. The checks need the `verilog/core` simulation outputs (`make` there). The bring-up program submits no processor jobs; `board_check.py` leaves the simulation's processor-job lines out of the comparison.
 
 ## 7. What to send me
 
 - Step 3: resources, Fmax and slack, critical warnings.
 - Step 5: the terminal output.
-- Step 6: the `board_check.py` output for `shot-01_100k` (and for all recordings when that works).
+- Step 6: the `board_check.py` output for `rec-m16_100k` (and for all recordings when that works).
 - Any error, **copied exactly**.
 
 ## Troubleshooting

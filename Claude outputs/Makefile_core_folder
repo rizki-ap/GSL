@@ -12,9 +12,9 @@
 
 PY        ?= python3
 FRAME_DIV ?= 700
-CIP       := ../../sound/Cipatat
-WAVS      ?= $(CIP)/shot-01_audio_4ch_cut.wav $(CIP)/shot-04_audio_4ch_cut.wav \
-             $(CIP)/shot-15_audio_4ch_cut.wav $(CIP)/shot-17_audio_4ch_cut.wav
+CIP       := ../../sound/Cipatat_ori
+WAVS      ?= $(CIP)/rec-m16_audio_4ch_cut.wav $(CIP)/rec-minimi_audio_4ch_cut.wav \
+             $(CIP)/rec-ak47-2_audio_4ch_cut.wav $(CIP)/rec-ak47-3_audio_4ch_cut.wav
 T0        ?= 0
 DUR       ?= 3
 FR := ../frontend

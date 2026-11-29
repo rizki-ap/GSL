@@ -179,8 +179,8 @@ Lengths with the defaults: SW result (L = 114, E = 16): 1585 words; MB result (L
 
 | Check | Method | Result |
 |---|---|---|
-| Cipatat shot-01, shot-04 at 100 kHz | Replayed from an SDRAM model (random wait states) through the DMA; a bus-model processor configures `gsl_mm`, submits the processor jobs through `HJ_*` and rebuilds every message into the `../core` log lines | **Identical** to `../core`, in the same order (779 and 3066 lines); x and y streams byte-identical |
-| Overflow | Processor 20000 cycles slower per word (shot-04) | 11 messages dropped and counted; the 8 of 17 results that arrived are complete and identical |
+| Cipatat rec-m16, rec-minimi at 100 kHz | Replayed from an SDRAM model (random wait states) through the DMA; a bus-model processor configures `gsl_mm`, submits the processor jobs through `HJ_*` and rebuilds every message into the `../core` log lines | **Identical** to `../core`, in the same order (779 and 3066 lines); x and y streams byte-identical |
+| Overflow | Processor 20000 cycles slower per word (rec-minimi) | 11 messages dropped and counted; the 8 of 17 results that arrived are complete and identical |
 | Registers | ID read, configuration written and read back over the bus | used by every run |
 
 ## 7. Needed from you later (C3, board stage)

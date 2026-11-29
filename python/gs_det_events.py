@@ -41,7 +41,7 @@ array) or nothing. The MB does NOT have to follow a SW.
 
 The default thresholds were tuned on real recordings (Cipatat test range, 4 ch,
 51.2 kHz). Development rule (Nov 2026): only Cipatat shots of 12.7 mm and below
-are used (5.56 mm to 12.7 mm, 300-764 m); see sound/Cipatat/metadata.md. They are
+are used (5.56 mm to 12.7 mm, 300-764 m); see sound/Cipatat_ori/metadata.md. They are
 NOT tuned on the generator's output.
 """
 
@@ -421,7 +421,7 @@ SHOT_DEFAULTS = dict(
                                # echo (project limit 600 rpm = 100 ms, minus 10 % cadence spread)
     sw_like_mb=True,           # a SW-like event outside the SW train, later than the first SW and
                                # with a blast spectrum (see next) is also an MB candidate: blasts
-                               # closer than ~90 m rise as fast as a SW (Cipatat shot-17: 3 of 5)
+                               # closer than ~90 m rise as fast as a SW (Cipatat rec-ak47-3: 3 of 5)
     sw_like_mb_max_hf_excess_db=6.0,  # SW-band minus MB-band SNR at most this (blasts -13..+5 dB,
                                # SW echoes +15..+23 dB, SWs median +17 dB on the PILAR-V array)
     mb_max_angle_deg=75.0,     # array: an MB is paired with a SW only if it arrives at most this far
@@ -435,7 +435,7 @@ SHOT_DEFAULTS = dict(
                                # far (dB, MB band) above the 20-60 ms before it is a new event, not
                                # part of the tail (if it also passes mb_tail_max_angle_deg). Blasts:
                                # 16-36 dB; SW echo bodies and noise in a coda: 6-9 dB. A strong SW's
-                               # terrain echo can last > 1 s (Cipatat shot-02); 0 = off
+                               # terrain echo can last > 1 s (Cipatat rec-ak47); 0 = off
 )
 
 

@@ -13,7 +13,7 @@ Sound Dataset from multiple gunshot for Algorithm development
 
 | Folder | Contents |
 |---|---|
-| `Cipatat/` | PILAR-V test-range recordings, 4 ch, 51.2 kHz, 5.56 mm to 120 mm at 88-1470 m. See `Cipatat/metadata.md` |
+| `Cipatat_ori/` | PILAR-V test-range recordings, 4 ch, 51.2 kHz, 5.56 mm to 120 mm at 88-1470 m, named `rec-<weapon>_audio_4ch_cut.wav`. See `Cipatat_ori/metadata.md` |
 | `Cipatat_clean/` | Clean (noise- and reverberation-free) synthetic twins of the Cipatat development recordings. See `Cipatat_clean/metadata.md` |
 | `Cipatat_synth/` | Cipatat shots 01 (5.56), 02 (7.62×39) and 06 (12.7) moved to new shooter and miss distances (60–1000 m, 5–40 m), two ways (`real`: the recorded events rescaled; `model`: the generator), with noise spliced from the same recording; JSON ground truth. See `Cipatat_synth/metadata.md` |
 | `Cadre/` | Sample of the Gunshot Audio Forensics Dataset (cadreforensics.com): M16 shots, experiment 17 A/B. See `Cadre/metadata.md` |

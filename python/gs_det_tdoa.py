@@ -17,7 +17,7 @@ TDOA method ([tdoa] method):
             computed in each and the set whose pair TDOAs add up best (smallest worst closure
             residual) is kept. The wide band times the blast more precisely when it carries
             energy above 1 kHz (Cipatat median closure 9.8 -> 4.9 us); the low band is kept for
-            noisy shots whose upper band is buried (Cipatat shot-03: 21 vs 45 us).
+            noisy shots whose upper band is buried (Cipatat rec-dragunov: 21 vs 45 us).
   gcc_phat  GCC-PHAT on the raw windows (the original method). It fails on real
             recordings whose background noise is the same on all channels (Cipatat:
             correlation 0.8-0.9): PHAT whitens the spectrum and locks onto that zero-delay

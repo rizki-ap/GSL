@@ -34,7 +34,7 @@ Implements the evaluation of `publication/Paper-Generator.md`, Section 4.3, for 
 
 ```
 # one Cipatat shot against a generator run (scene rebuilt from the reference values)
-python util_signal_similarity.py ..\sound\Cipatat\shot-01_audio_4ch_cut.wav work\sim01_clean.wav ^
+python util_signal_similarity.py ..\sound\Cipatat_ori\rec-m16_audio_4ch_cut.wav work\sim01_clean.wav ^
        --synth-json work\sim01.json --meas-scale 1520 --plot work\sim_plots --json work\sim01_eval.json
 
 # pool several recordings for the paper tables
@@ -42,10 +42,10 @@ python util_signal_similarity.py --pair m1.wav s1.wav --pair m2.wav s2.wav ^
        --synth-json s1.json --synth-json s2.json --meas-scale 1520 --json table.json
 ```
 
-- **`--meas-scale 1520`** converts PILAR-V full scale to Pa (the estimate in `sound/Cipatat/metadata.md`); the generator's `*_clean.wav` is already in Pa. Without a common scale the peak error and SNR_synth are meaningless.
+- **`--meas-scale 1520`** converts PILAR-V full scale to Pa (the estimate in `sound/Cipatat_ori/metadata.md`); the generator's `*_clean.wav` is already in Pa. Without a common scale the peak error and SNR_synth are meaningless.
 - **Library use:** `from util_signal_similarity import load_wav, evaluate, read_generator_json`.
 
-## First result (Nov 2026): Cipatat shot-01 vs generator
+## First result (Nov 2026): Cipatat rec-m16 vs generator
 
 Scene: M16 5.56 mm, 306 m, azimuth 269°, miss distance 20 m, 26 °C, PILAR-V, library muzzle velocity and drag.
 

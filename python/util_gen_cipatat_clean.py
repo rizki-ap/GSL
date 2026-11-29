@@ -5,7 +5,7 @@ util_gen_cipatat_clean.py
 Clean (noise-free, reverberation-free) twins of the Cipatat development recordings.
 
 For every development shot (01-06, 06a, 15, 16, 17) the scene of the reference table
-(sound/Cipatat/metadata.md: calibre, azimuth, elevation, distance, miss distance, air
+(sound/Cipatat_ori/metadata.md: calibre, azimuth, elevation, distance, miss distance, air
 temperature) is rebuilt with the generator's Stage 1 (gs_gen_clean_signal.py: Whitham N-wave
 with exponential drag, Friedlander muzzle blast, ISO 9613-1 absorption, PILAR-V geometry) and
 fitted to the real recording:
@@ -23,13 +23,13 @@ Nothing else is added: no noise, no reverberation, no ground reflection, no echo
 signal is synthesised at 10 x 51 200 Hz and decimated (band-limited, like the real ADC).
 
 Output (one per recording, same length and format as the real cut):
-  <out>/shot-NN_audio_4ch_clean.wav   4 ch, 51 200 Hz, PCM_24, Cipatat full-scale units (Pa / 1520)
-  <out>/shot-NN_audio_4ch_clean.json  scene, fitted scales, measured and model values, ground truth
+  <out>/rec-<weapon>_audio_4ch_clean.wav   4 ch, 51 200 Hz, PCM_24, Cipatat full-scale units (Pa / 1520)
+  <out>/rec-<weapon>_audio_4ch_clean.json  scene, fitted scales, measured and model values, ground truth
   <out>/clean_summary.csv             one line per event (measured, model and fitted values)
   <out>/clean_vs_real_overview.png    real (high-passed) and clean signal, channel 1
 
 Usage
-  python util_gen_cipatat_clean.py                       # ../sound/Cipatat -> ../sound/Cipatat_clean
+  python util_gen_cipatat_clean.py                       # ../sound/Cipatat_ori -> ../sound/Cipatat_clean
   python util_gen_cipatat_clean.py --shots 01 04 17
   python util_gen_cipatat_clean.py --no-fit              # pure model levels (no amplitude/duration fit)
   python util_gen_cipatat_clean.py --fs-pa 1520 --in DIR --out DIR
@@ -55,12 +55,13 @@ sys.path.insert(0, HERE)
 import gs_gen_physic as gp                      # noqa: E402
 from gs_gen_clean_signal import generate_clean  # noqa: E402
 import util_signal_similarity as us             # noqa: E402
+from util_cipatat_names import rec_name, shot_id  # noqa: E402
 
 FS = 51200
 UP = 10                       # synthesis at UP x FS, then decimated
-FS_PA = 1520.0                # Pa per full scale (estimate, sound/Cipatat/metadata.md)
+FS_PA = 1520.0                # Pa per full scale (estimate, sound/Cipatat_ori/metadata.md)
 
-# Reference scene per recording (sound/Cipatat/metadata.md) and approximate event times in
+# Reference scene per recording (sound/Cipatat_ori/metadata.md) and approximate event times in
 # the cut file (shockwave, muzzle blast; refined on the signal). Azimuth clockwise from
 # north, array frame x = north, y = west, z = up.
 SCENES = {
@@ -275,7 +276,7 @@ def corr(a, b):
 # ---------------------------------------------------------------------------------------------
 def process(shot, base, in_dir, out_dir, fit=True, cache=None, align="channel"):
     sc = SCENES[shot]
-    wav_in = os.path.join(in_dir, f"shot-{shot}_audio_4ch_cut.wav")
+    wav_in = os.path.join(in_dir, f"{rec_name(shot)}_audio_4ch_cut.wav")
     fs, x = us.load_wav(wav_in)
     if fs != FS:
         raise ValueError(f"{wav_in}: {fs} Hz, expected {FS}")
@@ -349,7 +350,7 @@ def process(shot, base, in_dir, out_dir, fit=True, cache=None, align="channel"):
             ref = (cache or {}).get(sc.get("mb_from"))
             a_mb, d_mb = (ref["amp"], ref["dur"]) if ref else (1.0, 1.0)
             mb, _, tmod_mb = component("muzzle_blast", None, None, (a_mb, d_mb, ev["shockwave"]["time_shift_s"]))
-            mb["levels_from"] = f"shot-{sc['mb_from']}" if ref else "model"
+            mb["levels_from"] = rec_name(sc['mb_from']) if ref else "model"
             mb["t_s"] = float(np.mean(mb["t_arrive_s"]))
             mb["inside_file"] = bool(mb["t_s"] < n / FS)
             ev["muzzle_blast"] = mb
@@ -376,9 +377,9 @@ def process(shot, base, in_dir, out_dir, fit=True, cache=None, align="channel"):
     # ---- write
     peak = float(np.abs(clean).max())
     if peak >= 1.0:
-        raise ValueError(f"shot-{shot}: clean signal clips ({peak:.3f} FS)")
+        raise ValueError(f"{rec_name(shot)}: clean signal clips ({peak:.3f} FS)")
     import soundfile as sf
-    base_name = f"shot-{shot}_audio_4ch_clean"
+    base_name = f"{rec_name(shot)}_audio_4ch_clean"
     sf.write(os.path.join(out_dir, base_name + ".wav"), clean.astype(np.float32), FS, subtype="PCM_24")
     shooter, v = scene_vectors(sc, side)
     meta = dict(
@@ -470,7 +471,7 @@ def plot_overview(results, path):
         a = ax[r, 0]
         a.plot(t, xs[i0:i1, 0] * FS_PA, color="0.6", lw=1, label="recording (HP 100 Hz)")
         a.plot(t, cs[i0:i1, 0] * FS_PA, color="C0", lw=1.2, label="clean")
-        a.set_ylabel(f"shot-{shot}\nPa", fontsize=8)
+        a.set_ylabel(f"{rec_name(shot)}\nPa", fontsize=8)
         a.tick_params(labelsize=7)
         mb = ev["muzzle_blast"]
         a = ax[r, 1]
@@ -497,10 +498,10 @@ def plot_overview(results, path):
 def main():
     global FS_PA
     ap = argparse.ArgumentParser(description="Clean twins of the Cipatat development recordings.")
-    ap.add_argument("--in", dest="in_dir", default=os.path.join(HERE, "..", "sound", "Cipatat"))
+    ap.add_argument("--in", dest="in_dir", default=os.path.join(HERE, "..", "sound", "Cipatat_ori"))
     ap.add_argument("--out", dest="out_dir", default=os.path.join(HERE, "..", "sound", "Cipatat_clean"))
     ap.add_argument("--config", default=os.path.join(HERE, "gen_config.ini"))
-    ap.add_argument("--shots", nargs="*", default=list(SCENES))
+    ap.add_argument("--shots", nargs="*", default=list(SCENES), help="shot numbers or rec- names")
     ap.add_argument("--no-fit", action="store_true", help="keep the model's levels and durations")
     ap.add_argument("--fs-pa", type=float, default=FS_PA, help="Pa per full scale (default 1520)")
     ap.add_argument("--align", choices=["channel", "array"], default="channel",
@@ -511,7 +512,8 @@ def main():
     FS_PA = a.fs_pa
     os.makedirs(a.out_dir, exist_ok=True)
     base = gp.load_config(a.config, "PILAR-V", "both")
-    shots = [s for s in SCENES if s in a.shots]
+    wanted = {shot_id(s) for s in a.shots}
+    shots = [s for s in SCENES if s in wanted]
     if "06a" in shots and "06" not in shots:
         shots.insert(shots.index("06a"), "06")
     cache, results, rows = {}, [], []
@@ -522,7 +524,7 @@ def main():
         results.append((s, meta, x, clean))
         rows += summary_rows(s, meta)
         r0 = rows[-len(meta["events"])]
-        print(f"shot-{s}: side {meta['scene']['bullet_side']}, SW r {r0['sw_r']}, TDOA rms {r0['sw_tdoa_rms_us']} us, "
+        print(f"{rec_name(s)}: side {meta['scene']['bullet_side']}, SW r {r0['sw_r']}, TDOA rms {r0['sw_tdoa_rms_us']} us, "
               f"MB r {r0['mb_r']}, peak {meta['peak_fs']:.3f} FS")
     with open(os.path.join(a.out_dir, "clean_summary.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))

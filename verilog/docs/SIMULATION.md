@@ -56,7 +56,7 @@ Check: `verilator --version`, `python3 -c "import numpy, scipy"`.
 ```
 GSL/
 ├── python/            the detector (det_config.ini, gs_det_*.py) and generator
-├── sound/Cipatat/     recordings used by core/ and detect/
+├── sound/Cipatat_ori/ recordings used by core/ and detect/
 └── verilog/
     ├── frontend/      replay_src, timebase, fe_cond, mb_decim, cap_ring
     ├── detect/        s1fe (Stage 1)
@@ -66,7 +66,7 @@ GSL/
     └── docs/          fpga_blocks.md, timing_budget.md, this file
 ```
 
-The folders refer to each other with relative paths (`../corr`, `../../sound/Cipatat`), so keep this layout.
+The folders refer to each other with relative paths (`../corr`, `../../sound/Cipatat_ori`), so keep this layout.
 
 ---
 
@@ -78,7 +78,7 @@ Run them in this order (`core/` copies the ROMs the others generate; `soc/` comp
 ```bash
 cd GSL/verilog/detect
 make gen                                    # constants, ROMs, s1fe_cfg_<fs>.vh
-make check WAV=../../sound/Cipatat/shot-01_audio_4ch_cut.wav
+make check WAV=../../sound/Cipatat_ori/rec-m16_audio_4ch_cut.wav
 make compare                                # FPGA model vs gs_det_events.py on the development cuts
 ```
 Expected: `bit-exact` for every recording. Details: `detect/readme.md`.
@@ -94,7 +94,7 @@ The engine check prints, per job, `BIT-EXACT` and the TDOA difference to `gs_det
 ### 4.3 `core/` — gsl_core
 ```bash
 cd ../core
-make                                        # Cipatat shot-01, 04, 15, 17, first 3 s each
+make                                        # Cipatat rec-m16, rec-minimi, rec-ak47-2, rec-ak47-3, first 3 s each
 make WAVS="my.wav" DUR=0                    # any 4-channel recording (resampled to 100 kHz)
 ```
 Per recording: streams, `s1fe` records, jobs, engine results `BIT-EXACT`; health (no late job, overflow, `s1fe` late candidate); then the TDOAs of every job against `gs_det_tdoa.xcorr_tdoa` on the same window, for jobs whose Python closure is within `mb_closure_tol_s`. `core_check.py prepare` also writes processor jobs (an MB retry with half the window per MB? event, one flat-band SW job) to exercise that path.

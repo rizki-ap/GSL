@@ -29,12 +29,12 @@ Question: if the gunshots are as loud as in the Cipatat recordings, what do an I
 - **The ADC never clips.** The mic saturates at about 122 Pa, which is 5 dB below the ADC's 225 Pa full scale. 0 dB gain is the right setting.
 - **The mic compresses the shockwave peak in 6 of 9 shots** (01 only slightly). With real fast fronts (stress case), all 9 are compressed.
 - The output peak is sometimes above the input peak (01, 03, 16) because the mic's response rises by +1 to +4 dB at 10–20 kHz.
-- **The muzzle blast is never affected.** Its peaks are 1–17 Pa (17 Pa at 88 m in shot-17), far below 110 Pa.
+- **The muzzle blast is never affected.** Its peaks are 1–17 Pa (17 Pa at 88 m in rec-ak47-3), far below 110 Pa.
 - **Waveform** (see `im73_tlv320_shot02.png`): the N-wave keeps its front, its zero crossing and its duration T_N. Only the top of each peak is flattened.
 
 ## Can the detector still locate the shooter?
 
-Python detector at the Nov 2026 settings. Each shot was run with its own air temperature, the PILAR-V geometry, full scale 224.7 Pa, and the clip level set to the mic ceiling (`sw_clip_pa` = 120 Pa, or 38 Pa in the stress case). Errors are against the Cipatat reference values. The table covers 17 events, because shot-04 is a 5-round burst and shot-17 has 5 shots.
+Python detector at the Nov 2026 settings. Each shot was run with its own air temperature, the PILAR-V geometry, full scale 224.7 Pa, and the clip level set to the mic ceiling (`sw_clip_pa` = 120 Pa, or 38 Pa in the stress case). Errors are against the Cipatat reference values. The table covers 17 events, because rec-minimi is a 5-round burst and rec-ak47-3 has 5 shots.
 
 | Run | Located (SW+MB) | SW only | Missed | Azimuth RMS | Elevation RMS | Range RMS (excl. 17) | Shot-17 range | Category right |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -51,15 +51,15 @@ Python detector at the Nov 2026 settings. Each shot was run with its own air tem
 - **Range:** within 0.3 points of the original RMS.
 - **Category:** every calibre category is still right.
 - **Clip handling:** the detector flags the clipped shockwaves and treats their peaks as lower bounds, as designed.
-- **The one loss:** round 3 of the shot-04 burst comes out SW only. Its blast falls in the previous round's echo tail, which makes it a marginal case.
+- **The one loss:** round 3 of the rec-minimi burst comes out SW only. Its blast falls in the previous round's echo tail, which makes it a marginal case.
 
 **Stress case (realistic fast fronts):**
 
-- **Direction and range still hold:** azimuth 2.1–2.2° RMS, range 4.6–5.0 % excluding shot-17.
+- **Direction and range still hold:** azimuth 2.1–2.2° RMS, range 4.6–5.0 % excluding rec-ak47-3.
 - **Calibre suffers:** 4 of 13 come out "small" instead of "medium". The flattened peak understates the shockwave amplitude that the calibre fit uses.
-- **Very close passes are missed:** 3 of the 5 shot-17 shots (4 m miss distance, about 400 Pa) are not detected at all. A 400 Pa N-wave flattened at 38 Pa no longer passes the shockwave classifier's crest and rise tests.
+- **Very close passes are missed:** 3 of the 5 rec-ak47-3 shots (4 m miss distance, about 400 Pa) are not detected at all. A 400 Pa N-wave flattened at 38 Pa no longer passes the shockwave classifier's crest and rise tests.
 
-**Sample rate:** running the detector directly at 192 kHz (B) lost 3 blasts in the shot-04 burst, even with no mic model. Its thresholds were tuned at 51.2 kHz. With the mic model it lost 1 at either rate (C, E). The FPGA plan already decimates to about 50–100 kHz before detection; keep it that way, or retune the thresholds for 192 kHz.
+**Sample rate:** running the detector directly at 192 kHz (B) lost 3 blasts in the rec-minimi burst, even with no mic model. Its thresholds were tuned at 51.2 kHz. With the mic model it lost 1 at either rate (C, E). The FPGA plan already decimates to about 50–100 kHz before detection; keep it that way, or retune the thresholds for 192 kHz.
 
 ## Recommendations
 

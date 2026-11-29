@@ -2,7 +2,7 @@
 """cmp_python.py -- compare the bit-true FPGA model (s1fe_model.py) with the Python Stage 1
 (python/gs_det_events.py) on recordings: events and classes, features, SW / MB onsets.
 
-    python cmp_python.py ../../sound/Cipatat/shot-0[1-6]_audio_4ch_cut.wav ...
+    python cmp_python.py ../../sound/Cipatat_ori/rec-m16_audio_4ch_cut.wav ...
 """
 import argparse
 import math
