@@ -2,8 +2,10 @@
 # timing_paths.tcl -- where the failing setup paths of a syn_check.tcl build are
 #
 #   cd verilog/quartus
-#   quartus_sta -t timing_paths.tcl                     revision gsl_syn_gsl_core
+#   quartus_sta -t timing_paths.tcl                     revision gsl_syn_gsl_core (DE10-Standard)
 #   quartus_sta -t timing_paths.tcl gsl_syn_gsl_mm
+#   quartus_sta -t timing_paths.tcl gsl_syn_gsl_core_nano         (DE10-Nano build)
+#   quartus_sta -t timing_paths.tcl gsl_syn_gsl_core_nano_80mhz   (DE10-Nano, 80 MHz)
 #
 # Run it after syn_check.tcl has finished the full flow (fit + sta).
 # Writes into output_files/:

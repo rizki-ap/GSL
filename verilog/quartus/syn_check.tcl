@@ -2,28 +2,61 @@
 # syn_check.tcl -- Quartus synthesis / fit / timing check of the detector RTL
 #
 #   cd verilog/quartus
-#   quartus_sh -t syn_check.tcl                 top = gsl_mm (default)
-#   quartus_sh -t syn_check.tcl gsl_core        top = gsl_core
-#   quartus_sh -t syn_check.tcl gsl_mm map     analysis & synthesis only (fast)
+#   quartus_sh -t syn_check.tcl                          top = gsl_mm, DE10-Standard (default)
+#   quartus_sh -t syn_check.tcl gsl_core                 top = gsl_core, DE10-Standard
+#   quartus_sh -t syn_check.tcl gsl_core de10nano        top = gsl_core, DE10-Nano
+#   quartus_sh -t syn_check.tcl gsl_core de10nano 80mhz  ... with an 80 MHz clock constraint
+#   quartus_sh -t syn_check.tcl gsl_mm map               analysis & synthesis only (fast)
 #
-# Arguments: [top] [step]
-#   top   gsl_mm | gsl_core | gcc_engine | s1fe_top
-#   step  map | fit | all (default all = synthesis + fitter + timing analysis)
+# Arguments, in any order (each one optional):
+#   top    gsl_mm | gsl_core | gcc_engine | s1fe_top        (default gsl_mm)
+#   board  de10std | de10nano                               (default de10std)
+#   step   map | fit | all                                  (default all = synthesis + fitter + timing)
+#   clock  <N>mhz, e.g. 100mhz, 80mhz                       (default 100mhz)
+#
+#   board     device            speed grade   junction temperature (timing corners)
+#   de10std   5CSXFC6D6F31C6    6 (C6)        0 .. 85 C   (commercial)
+#   de10nano  5CSEBA6U23I7      7 (I7)        -40 .. 100 C (industrial)
+#
+# Revision (project) name: gsl_syn_<top>, plus _nano for the DE10-Nano and _<N>mhz for a clock
+# other than 100 MHz, e.g. gsl_syn_gsl_core (DE10-Standard, 100 MHz, as before) and
+# gsl_syn_gsl_core_nano. Each revision keeps its own reports in output_files/, so the boards
+# can be compared afterwards:
+#   quartus_sta -t timing_paths.tcl gsl_syn_gsl_core_nano   failing paths of one revision
+#   quartus_sh  -t syn_compare.tcl gsl_core                 DE10-Standard vs DE10-Nano side by side
+# The clock constraint is written to <revision>.sdc (gsl_syn.sdc is no longer used).
+#
 # The 100 kHz build is checked (s1fe_cfg.vh = s1fe_cfg_100k.vh, xcw_100k.hex).
-#
 # No board, pins or Platform Designer needed: every port except clk becomes a
-# virtual pin, clk is constrained to 100 MHz (gsl_syn.sdc). The results answer:
-# does the RTL synthesize in Quartus, does it fit the DE10-Standard's
-# 5CSXFC6D6F31C6 (ALMs, M10K, DSP), and does it meet 100 MHz.
-# The board project (Platform Designer, Nios V, SDRAM) is soc/board/.
+# virtual pin. The results answer: does the RTL synthesize in Quartus, does it fit
+# the board's FPGA (ALMs, M10K, DSP), and does it meet the clock.
+# The board project (Platform Designer, Nios V, SDRAM) is soc/board/ (DE10-Standard).
 #
 # Tested flow: Quartus Prime Lite / Standard 24.1 (Cyclone V is in Lite).
 # ============================================================
 package require ::quartus::project
 package require ::quartus::flow
 
-set top  [expr {[llength $quartus(args)] > 0 ? [lindex $quartus(args) 0] : "gsl_mm"}]
-set step [expr {[llength $quartus(args)] > 1 ? [lindex $quartus(args) 1] : "all"}]
+set top   gsl_mm
+set step  all
+set board de10std
+set mhz   100
+foreach a $quartus(args) {
+    set a [string tolower $a]
+    if {$a in {gsl_mm gsl_core gcc_engine s1fe_top}} { set top $a
+    } elseif {$a in {map fit all}} { set step $a
+    } elseif {$a in {de10std de10-standard standard}} { set board de10std
+    } elseif {$a in {de10nano de10-nano nano}} { set board de10nano
+    } elseif {[regexp {^([0-9]+(?:\.[0-9]+)?)\s*(?:mhz)?$} $a -> f] && $f >= 10 && $f <= 400} { set mhz $f
+    } else {
+        post_message -type error "unknown argument '$a' (top: gsl_mm gsl_core gcc_engine s1fe_top; board: de10std de10nano; step: map fit all; clock: e.g. 80mhz)"
+        qexit -error
+    }
+}
+switch -- $board {
+    de10std  { set device 5CSXFC6D6F31C6; set tmin 0;   set tmax 85;  set bname "DE10-Standard" }
+    de10nano { set device 5CSEBA6U23I7;   set tmin -40; set tmax 100; set bname "DE10-Nano" }
+}
 set fs   100k
 
 set here [file dirname [file normalize [info script]]]
@@ -64,18 +97,31 @@ if {[llength $missing] > 0} {
 
 # ---------------- project ----------------
 set rev gsl_syn_$top
+if {$board eq "de10nano"} { append rev _nano }
+if {$mhz != 100} { append rev _[string map {. p} $mhz]mhz }
+set period [format %.3f [expr {1000.0 / $mhz}]]
+
+# clock constraint of this revision
+set fh [open $rev.sdc w]
+puts $fh "# $rev.sdc -- written by syn_check.tcl ($bname, $device): detector RTL alone, virtual pins"
+puts $fh "create_clock -name clk -period $period \[get_ports clk\]"
+puts $fh "derive_clock_uncertainty"
+puts $fh "# rst_n is an asynchronous reset from a virtual pin: no I/O timing."
+puts $fh "set_false_path -from \[get_ports -nowarn rst_n\]"
+close $fh
+
 project_new $rev -overwrite
 set_global_assignment -name FAMILY "Cyclone V"
-set_global_assignment -name DEVICE 5CSXFC6D6F31C6
+set_global_assignment -name DEVICE $device
 set_global_assignment -name TOP_LEVEL_ENTITY $top
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name SEARCH_PATH $here
 set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 # s1_ram zero-fills 2^14 words in an initial loop; Quartus stops at 5000 iterations by default
 set_global_assignment -name VERILOG_CONSTANT_LOOP_LIMIT 70000
-set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
-set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
-set_global_assignment -name SDC_FILE gsl_syn.sdc
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP $tmin
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP $tmax
+set_global_assignment -name SDC_FILE $rev.sdc
 foreach f $rtl { set_global_assignment -name VERILOG_FILE [file join .. $f] }
 
 # every port except clk -> virtual pin (parsed from the top-level port list)
@@ -90,7 +136,7 @@ foreach {all dir name} [regexp -all -inline -line \
     set_instance_assignment -name VIRTUAL_PIN ON -to "${name}\[*\]"
     incr nvp
 }
-post_message "top $top: $nvp ports as virtual pins, clk at 100 MHz, 100 kHz build"
+post_message "top $top on $bname ($device, $tmin..$tmax C): $nvp ports as virtual pins, clk at $mhz MHz ($period ns), 100 kHz build"
 export_assignments
 
 # ---------------- run ----------------
@@ -115,7 +161,7 @@ if {$ok && $step ne "map"} {
         if {[catch {execute_module -tool sta} r]} { post_message -type error "Timing Analyzer failed"; set ok 0 }
     }
 }
-puts "\n==================== $rev ===================="
+puts "\n==================== $rev  ($bname, $device, $mhz MHz) ===================="
 show_summary output_files/$rev.map.summary
 show_summary output_files/$rev.fit.summary
 show_summary output_files/$rev.sta.summary
