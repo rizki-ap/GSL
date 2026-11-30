@@ -493,13 +493,22 @@ The fit is the costly part. A single-precision re-implementation on a 40 × 30 g
 
 ### 5.1 Performance Targets
 
-The published PILAR performance table [4] gives ±2° azimuth, ±5° elevation, and range within ±10 % up to 200 m, ±20 % up to 600 m and ±30 % up to 1200 m. That table was obtained with **two** arrays, whereas this design uses one, so it is an ambitious reference rather than a like-for-like specification. The project's own design target, used in its array-geometry study, is 2° in azimuth, 2° in elevation and 10 % in range up to 1000 m. Burst capability is set at 600 rounds per minute (one shot per 100 ms), and every shot must be reported within about 1.55 s of its shockwave (Section 3.2).
+The published PILAR performance table [4] gives ±2° azimuth, ±5° elevation, and range within ±10 % up to 200 m, ±20 % up to 600 m and ±30 % up to 1200 m. That table was obtained with **two** arrays, whereas this design uses one, so it is an ambitious reference rather than a like-for-like specification. The project's own accuracy targets are RMS errors over the 50–1000 m range, for two installations:
+
+**Table 8.** Accuracy targets (RMS). Stationary is the default.
+
+| Installation | Azimuth | Elevation | Range |
+| --- | --- | --- | --- |
+| Stationary (fixed mast or site) | 2° | 3° | 10 % |
+| Moving (vehicle-mounted) | 5° | 5° | 15 % |
+
+The moving targets allow for heading-reference error, platform motion and vehicle noise. Unless stated otherwise, results in this paper are compared with the stationary targets. Burst capability is set at 600 rounds per minute (one shot per 100 ms), and every shot must be reported within about 1.55 s of its shockwave (Section 3.2).
 
 ### 5.2 Direction Sensitivity
 
-A Monte Carlo study (20,000 trials per direction, azimuth swept 0–110°, independent Gaussian errors on the six pair TDOAs, least-squares solution) gives the worst-case 95th-percentile direction errors in Table 8.
+A Monte Carlo study (20,000 trials per direction, azimuth swept 0–110°, independent Gaussian errors on the six pair TDOAs, least-squares solution) gives the worst-case 95th-percentile direction errors in Table 9.
 
-**Table 8.** Direction error versus per-pair TDOA error.
+**Table 9.** Direction error versus per-pair TDOA error.
 
 | $\sigma$ per pair | Azimuth 95 % (el 0°) | Azimuth 95 % (el 20°) | Elevation 95 % |
 | ----------------- | -------------------- | --------------------- | -------------- |
@@ -515,7 +524,7 @@ The rule of thumb is about 0.1° per microsecond of pair TDOA error. Azimuth, no
 
 A per-pair budget of 10 µs (95 %) gives about 0.9° of azimuth. Combined with 1° for a vehicle heading reference and 0.8° for a 5 m/s crosswind ($\arctan(5/343)$), the root-sum-square is about 1.6°, inside ±2°.
 
-**Table 9.** Per-pair TDOA allocation (95 %).
+**Table 10.** Per-pair TDOA allocation (95 %).
 
 | Contributor                               | Allocation | Requirement                       |
 | ----------------------------------------- | ---------- | --------------------------------- |
@@ -546,7 +555,7 @@ $\Delta t$ enters range directly, $\delta d/d = \delta\Delta t/\Delta t$. The al
 
 ### 6.1 Data
 
-**Table 10.** Data used in the evaluation.
+**Table 11.** Data used in the evaluation.
 
 | Data | Source | Content | Used for |
 | --- | --- | --- | --- |
@@ -588,7 +597,7 @@ At levels 1–4 the RTL is compared **bit-exact** with a bit-true Python model: 
 
 ### 7.1 Reference Detector on Real Recordings
 
-**Table 11.** Reference detector on the Cipatat development set (PILAR-V geometry, per-recording temperature).
+**Table 12.** Reference detector on the Cipatat development set (PILAR-V geometry, per-recording temperature).
 
 | Quantity | Result |
 | --- | --- |
@@ -602,7 +611,7 @@ At levels 1–4 the RTL is compared **bit-exact** with a bit-true Python model: 
 | Calibre class (Stage 3 / Stage 4) | 9 of 9 / 8 of 9 |
 | Burst azimuth (MINIMI, 5 rounds) | −0.5° to −2.3° |
 
-Onset-guided shockwave timing, the two-band blast TDOA and the fused bearing (Section 3.3, 3.4) reduced the azimuth error from 2.88° to 2.28° RMS and the range error from 3.9 % to 3.6 %. They reduced the 88 m error from +20.9 % to +12.6 %.
+Onset-guided shockwave timing, the two-band blast TDOA and the fused bearing (Section 3.3, 3.4) reduced the azimuth error from 2.88° to 2.28° RMS and the range error from 3.9 % to 3.6 %. They reduced the 88 m error from +20.9 % to +12.6 %. Against the stationary targets of Section 5.1, elevation (2.0°) and range (3.6 %) are met; azimuth (2.28°) is slightly above the 2° target.
 
 The 88 m sequence is the hardest case. Its shockwave direction is biased: the top microphone leads by 70–160 µs, giving an elevation of 2–4° instead of 0°. At 88 m each degree of shockwave angle moves the range by about 3 m. Its measured SW-to-MB delay is also 7 ms longer than the survey geometry gives, so the survey itself may be off.
 
@@ -612,7 +621,7 @@ The 88 m sequence is the hardest case. Its shockwave direction is biased: the to
 
 ### 7.2 Synthetic Distances
 
-**Table 12.** Reference detector on Cipatat_synth (all 38 files located).
+**Table 13.** Reference detector on Cipatat_synth (all 38 files located).
 
 |  | rec-m16 `real` | rec-ak47 `real` | rec-steyr `real` | `model`, all three shots |
 | --- | --- | --- | --- | --- |
@@ -627,7 +636,7 @@ Three Stage-1 rules of Section 3.2 came from these files and the 88 m sequence: 
 
 ### 7.3 Hardware Against the Reference
 
-**Table 13.** FPGA chain against its bit-true model and against the Python detector.
+**Table 14.** FPGA chain against its bit-true model and against the Python detector.
 
 | Check | Result |
 | --- | --- |
@@ -648,7 +657,7 @@ The larger blast differences in the 150–1000 Hz band arise because the hardwar
 
 ### 7.4 Implementation
 
-**Table 14.** Quartus Prime Lite 24.1 results. All builds use virtual pins for the detector ports. Fmax = 1 / (clock period − worst setup slack) over all corners.
+**Table 15.** Quartus Prime Lite 24.1 results. All builds use virtual pins for the detector ports. Fmax = 1 / (clock period − worst setup slack) over all corners.
 
 | Build | Board, clock | ALMs | M10K (of 553) | DSP | Worst setup slack | Fmax |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -671,9 +680,9 @@ In XCORR mode the engine was bit-exact on nine synthetic jobs: shockwave and bla
 
 **Supersonic limit.** Under the project's Mach-1.1 rule, a calibre gives no shockwave beyond the distance where the bullet slows to Mach 1.1. At 15 °C this distance is about 710 m for 5.56 mm, 460 m for 7.62×39, 780 m for 7.62×51 and 7.62×54R, and beyond the 1000 m limit for 8.6×70 and 12.7 mm. Within the project range, 5.56 and 7.62 mm shots beyond these distances are blast-only and are not reported.
 
-**Deceleration dominates range error.** Table 15 applies the constant-speed formula of Section 2.4 with **perfect** inputs (true $\Delta t$, true $\hat{\mathbf{m}}$, true $\hat{\mathbf{s}}$) to generator shots with the exponential drag model.
+**Deceleration dominates range error.** Table 16 applies the constant-speed formula of Section 2.4 with **perfect** inputs (true $\Delta t$, true $\hat{\mathbf{m}}$, true $\hat{\mathbf{s}}$) to generator shots with the exponential drag model.
 
-**Table 15.** Range error of the constant-speed formula under bullet drag, perfect inputs (first hand-fitted drag values).
+**Table 16.** Range error of the constant-speed formula under bullet drag, perfect inputs (first hand-fitted drag values).
 
 | Caliber              | 200 m | 400 m | 600 m | 800 m  | 1000 m |
 | -------------------- | ----- | ----- | ----- | ------ | ------ |
@@ -686,7 +695,7 @@ Against a 10 % range target, the constant-speed formula fails for 5.56 and 7.62 
 
 ### 7.7 Latency
 
-**Table 16.** End-to-end timeline from shockwave arrival, at the delays of two Cipatat shots. FPGA entries follow from the design (the classifier evaluates a candidate once 48 ms of data after it are in the rings); processor entries are estimates.
+**Table 17.** End-to-end timeline from shockwave arrival, at the delays of two Cipatat shots. FPGA entries follow from the design (the classifier evaluates a candidate once 48 ms of data after it are in the rings); processor entries are estimates.
 
 | Event | 5.56 mm, 306 m ($\Delta t$ = 0.45 s) | 12.7 mm, 764 m ($\Delta t$ = 1.10 s) |
 | --- | --- | --- |
@@ -718,14 +727,14 @@ A shockwave-only shot is reported at the 1.52 s deadline plus the fit time. Late
 
 Kabealo's recordings are single-channel and contain blasts only, so they test blast classification and, under the supersonic-only rule, should produce no shot. With shot assembly, 218 of the 229 labelled shots were found, plus 160 extra events, of which 106 were flagged as echo risks. 227 of the 229 blasts were classified as blasts rather than shockwaves.
 
-**Table 17.** Detection on other public recordings.
+**Table 18.** Detection on other public recordings.
 
 | Dataset / weapon     | Recordings | SW detected | SW false (blast accepted as SW) | MB detected |
 | -------------------- | ---------- | ----------- | ------------------------------- | ----------- |
 | Cadre M16 [30]       | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       |
 | C3GD                 | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       |
 
-**Table 18.** Localization with the project array (Milestone D).
+**Table 19.** Localization with the project array (Milestone D).
 
 | Range   | Shots | Azimuth error 95 % | Elevation error 95 % | Range error | Notes |
 | ------- | ----- | ------------------ | -------------------- | ----------- | ----- |
@@ -739,13 +748,13 @@ Kabealo's recordings are single-channel and contain blasts only, so they test bl
 
 ### 8.1 What Depends on Timing and What Depends on Calibration
 
-The results separate into two groups. Quantities derived from TDOAs alone, namely the blast bearing and the shockwave direction, do not depend on the absolute calibration of the microphone chain. In the generator tests they were also insensitive to the assumed sound speed (air at 40 °C with the detector assuming 343 m/s) and to waveform shapes that differ from the model. Their error tracked the per-pair timing error as Table 8 predicts. Quantities derived from amplitudes, namely the miss distance from $\Delta P$, Method B and the peak term of the calibre fit, depend on the detector's assumed calibration. On the PILAR-V recordings that calibration is itself an estimate.
+The results separate into two groups. Quantities derived from TDOAs alone, namely the blast bearing and the shockwave direction, do not depend on the absolute calibration of the microphone chain. In the generator tests they were also insensitive to the assumed sound speed (air at 40 °C with the detector assuming 343 m/s) and to waveform shapes that differ from the model. Their error tracked the per-pair timing error as Table 9 predicts. Quantities derived from amplitudes, namely the miss distance from $\Delta P$, Method B and the peak term of the calibre fit, depend on the detector's assumed calibration. On the PILAR-V recordings that calibration is itself an estimate.
 
 The vector range equation removes calibration from range. It does not make the Mach number observable. With one array, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ and $\Delta t$ fix $d$, and $d\,\hat{\mathbf{m}} = x\hat{\mathbf{t}} + y\hat{\mathbf{s}}$ confines $\hat{\mathbf{t}}$ to the plane of $\hat{\mathbf{m}}$ and $\hat{\mathbf{s}}$. That leaves four unknowns (the in-plane angle of $\hat{\mathbf{t}}$, $x$, $y$ and $M$) and three equations, so a one-parameter family of trajectories fits the timing and directions exactly. This is the single-array ambiguity noted in [4]. A drag model removes it: muzzle velocity and decay length are known per calibre, so the Mach number at emission follows from the path length. The remaining unknown is the calibre, which the N-wave duration and peak select. $T_N$ is a time, not a level, so this part needs no absolute calibration. The fit of Section 3.4 uses both, weighting the peak loosely.
 
 ### 8.2 Ballistics Limit Range
 
-Once the bullet decelerates, the constant-speed equation exceeds the range target by a wide margin, both in simulation (Table 15) and on real recordings (34 % RMS). Measured timing errors, by contrast, are a small fraction of $\Delta t$. Better timing therefore cannot improve range; a better ballistic model can. The array observes only the local Mach number at the emission point, the N-wave, the directions and the delay. Muzzle velocity and drag are never observed, so the range solver needs a ballistic table that belongs to the detector and comes from independent published data [26]. With such a table, the drag-aware fit reached 3.6 % RMS on the real recordings at 300–764 m. Its residual error follows the table: the library reproduces measured delays within ±1 % for 5.56 mm but 3.5–7 % short for 7.62×39. Manufacturer data for the ammunition actually used would tighten it.
+Once the bullet decelerates, the constant-speed equation exceeds the range target by a wide margin, both in simulation (Table 16) and on real recordings (34 % RMS). Measured timing errors, by contrast, are a small fraction of $\Delta t$. Better timing therefore cannot improve range; a better ballistic model can. The array observes only the local Mach number at the emission point, the N-wave, the directions and the delay. Muzzle velocity and drag are never observed, so the range solver needs a ballistic table that belongs to the detector and comes from independent published data [26]. With such a table, the drag-aware fit reached 3.6 % RMS on the real recordings at 300–764 m. Its residual error follows the table: the library reproduces measured delays within ±1 % for 5.56 mm but 3.5–7 % short for 7.62×39. Manufacturer data for the ammunition actually used would tighten it.
 
 ### 8.3 What the Tests Establish
 
@@ -863,14 +872,14 @@ The real-time FPGA architecture runs the event classifier continuously at 50 kHz
 
 1. **Permission for the Cipatat recordings (§6.1, §7.1–7.3):** they come from a military test range. Obtain written permission to publish results, sensor details and the site name, or anonymize them.
 2. **Independent test set:** the Cipatat development set was used to tune Stage 1. Hold out recordings (or obtain new ones) and report them separately from the development results.
-3. **Field trial (§7.9, abstract, §10):** fill Tables 17–18 and every `[ ]`. Describe the array survey, synchronization, weather and shooter ground truth.
-4. **Regenerate all results** from a tagged commit and archive the logs; the values here were transcribed from `python/project.md`, `sound/*/metadata.md` and `verilog/*/readme.md`. In particular, rerun Table 11 in one pass so that azimuth, elevation and range come from the same pipeline version (the elevation figure is from an earlier check).
+3. **Field trial (§7.9, abstract, §10):** fill Tables 18–19 and every `[ ]`. Describe the array survey, synchronization, weather and shooter ground truth.
+4. **Regenerate all results** from a tagged commit and archive the logs; the values here were transcribed from `python/project.md`, `sound/*/metadata.md` and `verilog/*/readme.md`. In particular, rerun Table 12 in one pass so that azimuth, elevation and range come from the same pipeline version (the elevation figure is from an earlier check).
 5. **Fig. 1:** regenerate the worked example with the current pipeline (xcorr TDOA, drag fit), and add `fig_decoding_overview.png` to `publication/` (it is referenced but not in the folder).
-6. **Run on a board:** Milestone C software on the Nios V/g, then replay the Cipatat recordings from SDRAM and compare with Table 13.
+6. **Run on a board:** Milestone C software on the Nios V/g, then replay the Cipatat recordings from SDRAM and compare with Table 14.
 7. **Hardware gaps:** per-channel onsets and `local_prom` in the event record (§9).
 8. **Range bracket (§2.4):** start the constant-speed bracket at $r = b/\beta$ or remove the `constant` option.
 9. **Conical-front error (§2.3):** quantify the plane-wave error for the shockwave at small miss distances.
 10. **Platform naming:** `python/project.md` "On the Horizon" still names a DE10-Nano with its multiplexed ADC as the hardware target; make it consistent with §4.1 and §5.3.
-11. **Targets (§5.1):** confirm the latency and burst-rate requirements with the user; state clearly that the PILAR table is for two arrays.
+11. **Targets (§5.1):** accuracy targets set by the user on 1 Dec 2026 (stationary 2° / 3° / 10 % RMS, moving 5° / 5° / 15 % RMS). Confirm the latency and burst-rate requirements; state clearly that the PILAR table is for two arrays.
 12. **References:** verify every entry marked *(verify)*, in particular [10], [13], [15], [29], [31] and [32]. Renumber in order of first appearance ([31] and [32] are cited in Section 4 but numbered last).
 13. **Figures:** Fig. 2 reuses `gsl_geometry.svg` from Paper 1; confirm that it renders next to this file, or redraw with $d$, $x$, $y$, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ labelled. Consider replacing the Mermaid Fig. 4 with the block diagram in `verilog/docs/img/impl_architecture.png`.

@@ -13,6 +13,8 @@ Design limits for the generator, the detector and every test. Code and configs f
 | Environment | outdoor only | generator refuses `noise.model = realistic` and the `room` layer; outdoor reflections use the `echoes` layer |
 | Microphone array height | 2.0 m above ground (default) | `gen_config.ini [ground] array_height_m` |
 | Supersonic bullets only | Mach ≥ 1.1 where the shock is emitted | detector `[detection] supersonic_only = true`: a muzzle blast without a shockwave is not reported (listed in `blast_only_events`); Stage 3 `[range] mach_min = 1.1`; generator `[shockwave] mach_threshold = 1.1` (no shock below it) |
+| Accuracy target, stationary (default) | RMS: azimuth 2°, elevation 3°, range 10 % (1 Dec 2026) | default for every test and evaluation unless a moving platform is stated |
+| Accuracy target, moving (vehicle) | RMS: azimuth 5°, elevation 5°, range 15 % (1 Dec 2026) | only when a moving platform is stated |
 | Gun height | 1.5 m above ground (default) | `gen_config.ini [trajectory] shooter_height_m`; in `range_miss` mode the shooter is at z = 1.5 − 2.0 = −0.5 m |
 
 Recorded datasets may lie outside these limits (Cipatat rec-minimi, a MINIMI burst, fires at about 800 rpm, and its array stood 1.2–1.3 m above ground). They are still used for testing, and the detector still finds every round of rec-minimi: supersonic rounds are separated by pairing each shockwave with its blast, which needs no interval between rounds.

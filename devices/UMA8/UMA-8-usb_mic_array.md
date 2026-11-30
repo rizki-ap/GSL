@@ -166,7 +166,7 @@ Bearing is unaffected by clipping. Real capsule overload (sigma-delta instabilit
   - 5.56 at 200 m, in the new code only (a regression, not yet investigated).
 - **Comparison:** the 0.2 m tetrahedron with IM73A135 mics gets an azimuth RMS of 0.44°, elevation 0.83° and category 15/16 on the same cases (`claude/array-geometry-design.md`).
 
-**Verdict:** good for developing and testing the pipeline (azimuth, detection, range), not for the accuracy target (2° / 2° / 10 %). Elevation is limited by the flat board and calibre by clipping.
+**Verdict:** good for developing and testing the pipeline (azimuth, detection, range), not for the stationary accuracy target (RMS: azimuth 2°, elevation 3°, range 10 %). Elevation is limited by the flat board and calibre by clipping.
 
 ### Kabealo dataset (UMA-8 recordings by others)
 `sound/Kabealo/` (R. Kabealo et al., Zenodo record 7004819): 40 mono recordings, the mean of the UMA-8 channels, at 9–27 m. 229 labelled shots, muzzle blast only (Raspberry Pi Zero W + UMA-8 v2, Eastern Florida State College range, 2021).

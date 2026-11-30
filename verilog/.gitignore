@@ -15,7 +15,6 @@ soc/*.log
 soc/board/rec/
 soc/board/log/
 detect/work/
-<<<<<<< HEAD
 # ModelSim / Questa (msim/run_msim.py)
 msim_lib/
 transcript
@@ -45,5 +44,3 @@ soc/board/*.sopcinfo
 soc/board/*.hex
 soc/board/software/bsp/
 soc/board/software/app/
-=======
->>>>>>> parent of 9e6162c (.)
