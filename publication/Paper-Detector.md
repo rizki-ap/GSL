@@ -1,8 +1,8 @@
 # Two-Event Acoustic Gunshot Detection and Shooter Localization with a Single Tetrahedral Array: Algorithms and Real-Time FPGA Architecture
 
-> **Draft status.** Companion to Paper 1 (`Paper-Generator.md`), which covers signal generation. This paper covers the detection side of the repository at commit `7b8a632`: the Python reference detector (`python/gs_det_*.py`) and the FPGA implementation (`verilog/`).
-> **Simulation results** in Section 7 are transcribed from the repository's verification logs (`verilog/corr/readme.md`, `verilog/core/readme.md`, `verilog/docs/timing_budget.md`, `python/drag_model.md`; at commit `7b8a632` these were `verilog/gcc_engine/`, `verilog/stream/` and `verilog/timing_budget.md`). Regenerate them from a tagged commit before submission.
-> **No real-recording result has been measured.** Those values are written as `[ ]`. Items marked **TODO** need action. See the checklist at the end (delete before submission).
+> **Draft status (1 Dec 2026).** Companion to Paper 1 (`Paper-Generator.md`), which covers signal generation. This paper covers the detection side of the repository at commit `cb63b33`: the Python reference detector (`python/gs_det_*.py`, `det_config.ini`) and the FPGA implementation (`verilog/`, summarized in `verilog/docs/implementation_report.md`).
+> **Results** in Section 7 are transcribed from the repository's verification logs and analysis notes (`python/project.md`, `sound/*/metadata.md`, `verilog/*/readme.md`, `verilog/docs/implementation_report.md`). Regenerate them from a tagged commit before submission.
+> **Real recordings.** Section 7 now includes test-range recordings made with a PILAR-V sensor (Cipatat dataset). A field trial with the project's own array has not been made; those values are written as `[ ]`. Items marked **TODO** need action. See the checklist at the end (delete before submission).
 
 ---
 
@@ -14,13 +14,13 @@ Telkom University, Bandung, Indonesia
 
 ## Abstract
 
-A supersonic gunshot produces two acoustic events at a remote sensor: the ballistic shockwave (SW), radiated from the projectile's Mach cone, and the muzzle blast (MB), radiated from the weapon. A single compact microphone array that measures the propagation direction of both events and the delay between them can estimate the shooter's bearing and range. This paper presents the detection side of an open gunshot-locator design built around a four-microphone tetrahedral array with 0.30 m edges. It comprises a blind four-stage reference detector in Python and a real-time FPGA implementation of its time-critical part for a Cyclone V system-on-chip.
+A supersonic gunshot produces two acoustic events at a remote sensor: the ballistic shockwave (SW), radiated from the projectile's Mach cone, and the muzzle blast (MB), radiated from the weapon. A single compact microphone array that measures the propagation direction of both events and the delay between them can estimate the shooter's bearing and range. This paper presents the detection side of an open gunshot-locator design for four-microphone arrays. It comprises a blind four-stage reference detector in Python and a real-time FPGA implementation of its continuous part for a Cyclone V system-on-chip.
 
-The reference detector finds SW and MB onsets, estimates six pairwise time differences of arrival (TDOAs) per event with GCC-PHAT using shared-reference windowing, solves plane-wave propagation directions for both events, estimates range from the SW-to-MB delay, and estimates Mach number and caliber by three methods. We show that the scalar range equation used in the reference implementation is algebraically identical to the vector form $d = c\,\Delta t/(1 - \hat{\mathbf{m}}\cdot\hat{\mathbf{s}})$ used in the PILAR system, which requires neither the Mach number nor the miss distance, and we give its conditioning and validity bracket.
+The reference detector classifies every event in a recording as SW or MB from its frequency content, impulsiveness, front steepness and prominence. It assembles shots and bursts by pairing each SW with its blast at the common SW-to-MB delay. Six pairwise time differences of arrival (TDOAs) per event are measured by band-limited cross-correlation, with onset-guided shockwave timing and a closure test on the blast. Range comes from a drag-aware fit of the SW direction, the SW-to-MB delay and the N-wave duration against the detector's own sourced ballistic library. We show that the constant-speed range equation used in earlier work is algebraically identical to the vector form $d = c\,\Delta t/(1 - \hat{\mathbf{m}}\cdot\hat{\mathbf{s}})$ of the PILAR system, and that bullet deceleration, not timing, limits its accuracy. On nine test-range recordings made with a PILAR-V sensor (5.56 to 12.7 mm, 88–764 m), every round of a five-round burst and of a five-shot sequence was found. The shooter azimuth error against the survey was 2.28° RMS, the calibre category was right in 9 of 9 recordings, and the range error was 3.6 % RMS over the eight recordings at 300–764 m (+11 to +17 % at 88 m). In an earlier check on eight shots, the constant-speed equation gave a range error of 34 % RMS.
 
-The FPGA design processes four channels at 100 kHz continuously. It qualifies shockwave candidates by N-wave symmetry, duration and margin tests, masks overlapping events in both directions, and computes all six correlations of an event with two forward and three inverse 2048-point FFTs in 0.65 ms. It was verified bit-exact against Python models in simulation, driven by a physics-based generator under a strict rule that keeps detector computations independent of generator parameters. Over 15 scenarios from 50 to 1500 m, including bullet drag, a subsonic arrival, four model-mismatch cases and a 900 rpm burst, the fixed-point TDOA error was at most 0.2 µs, per-pair TDOA errors were 2–7 µs for the shockwave and 4–12 µs for the muzzle blast, and muzzle-blast bearing errors were at most 0.60° in azimuth and 0.75° in elevation. The exception was a 13 dB blast signal-to-noise ratio, where one blast pair was 101 µs off and the elevation error reached 2.0°, still inside a ±5° target. The design uses about 19.8k LUTs, 133 M10K blocks and 32 hardware multipliers (indicative synthesis). Simulation also shows that with bullet deceleration the constant-speed range formula overestimates range by up to 118 % for 5.56 mm at 800 m even with perfect inputs, so range accuracy is limited by ballistics rather than timing. Validation on real recordings is `[ ]`.
+The FPGA design conditions four channels at 100 kHz and runs the Stage-1 event classifier continuously at 50 kHz behind a half-band decimator. It schedules a correlation job for every shockwave and for every blast band, and computes all six band-weighted cross-correlations of a job with two forward and three inverse 2048-point FFTs in 0.71 ms. An Avalon-MM wrapper with a message mailbox and a replay DMA connects it to a Nios V processor. Every block is bit-exact against a Python model. On the real recordings the hardware chain gives the same shots as the Python detector on 8 of 9 recordings, and on 36 of 38 recordings synthesized at new shooter and miss distances. In Quartus Prime it uses 21,979 ALMs (52 %), 374 of 553 M10K blocks and 25 DSP blocks and meets timing at 100 MHz in all corners on the DE10-Standard (Cyclone V SX); it also fits the DE10-Nano at 80 MHz. Validation with the project's own array is `[ ]`.
 
-**Keywords:** gunshot localization, shooter localization, acoustic array, time difference of arrival, GCC-PHAT, ballistic shockwave, muzzle blast, FPGA, real-time signal processing, direction of arrival
+**Keywords:** gunshot localization, shooter localization, acoustic array, time difference of arrival, cross-correlation, GCC-PHAT, ballistic shockwave, muzzle blast, bullet drag, FPGA, real-time signal processing, direction of arrival
 
 ---
 
@@ -36,13 +36,13 @@ Published descriptions of complete systems typically report either the algorithm
 
 This paper describes such a design. It is the companion to Paper 1 [17], which presents the physics-based generator used here as the "world" against which the detector is tested. The contributions are:
 
-1. a blind four-stage reference detector with explicit reliability flags (muzzle-blast reliability, shockwave consistency, slowness magnitude, TDOA closure), and the shared-reference windowing requirement for windowed GCC-PHAT;
-2. an analysis of the single-array range equation: the algebraic equivalence of the scalar form in Mach number and miss distance with the PILAR vector form, its conditioning, and its validity bracket;
-3. a real-time FPGA architecture for continuous four-channel detection and GCC-PHAT, with design additions derived from simulation: N-wave qualification of shockwave candidates, held and latched muzzle-blast detection, and event masks in both directions;
-4. a verification methodology that separates generator and detector, includes deliberate model-mismatch scenarios, and checks every hardware block bit-exact against a Python model; and
-5. a timing and error budget linking per-pair TDOA error, analog front-end design and ADC choice to bearing and range accuracy, and a quantification of bullet deceleration as the dominant range-error term.
+1. a blind four-stage reference detector that classifies shockwave and blast events by their own features, assembles shots and bursts by SW-to-MB pairing, and measures TDOAs by band-limited cross-correlation with onset-guided shockwave timing and blast closure checks;
+2. an analysis of the single-array range equation (the equivalence of the scalar form in Mach number and miss distance with the PILAR vector form, its conditioning and validity bracket) and a drag-aware range and calibre fit that replaces it;
+3. an evaluation on real test-range recordings from a PILAR-V sensor, and on synthetic recordings derived from them at new shooter and miss distances;
+4. a real-time FPGA architecture that runs the Stage-1 classifier continuously, schedules band-weighted correlation jobs, and delivers events and lag windows to a soft processor through a mailbox, with every block checked bit-exact against a Python model and timing closed in the vendor tools; and
+5. a timing and error budget linking per-pair TDOA error, analog front-end design and ADC choice to bearing and range accuracy.
 
-Signal generation is covered in Paper 1. The processor software (Milestone C) and the hardware front end (Milestone D) are presented as designs and budgets; they are not yet built. Section 2 gives the measurement principle, Section 3 the reference detector, Section 4 the real-time architecture, Section 5 the error budget, Section 6 the evaluation method, Section 7 the results, Section 8 the discussion, Section 9 limitations and future work, and Section 10 concludes.
+Signal generation is covered in Paper 1. The processor software and the hardware front end are presented as designs and budgets; they are not yet built. Section 2 gives the measurement principle, Section 3 the reference detector, Section 4 the real-time architecture, Section 5 the error budget, Section 6 the evaluation method, Section 7 the results, Section 8 the discussion, Section 9 limitations and future work, and Section 10 concludes.
 
 ---
 
@@ -76,6 +76,8 @@ $$
 
 so a positive value means that microphone $b$ receives the wavefront later. The same convention is used in the Python code, the RTL and the bit-true models.
 
+The real recordings of Section 6.1 were made with a PILAR-V sensor, which is not a regular tetrahedron. Three microphones lie on a horizontal ring of radius 0.2055 m at 0°, 120° and 240° (0.356 m apart), and the fourth is 0.2412 m above the ring centre. Its largest pair TDOA is about 1.04 ms. Every equation below holds for any four microphones that are not coplanar; only the positions $\mathbf{p}_i$ change.
+
 ### 2.2 Two-Event Model
 
 Paper 1 [17] gives the waveform and arrival-time models in detail; only the directional relations are needed here. Let $\hat{\mathbf{t}}$ be the unit bullet direction, $M = v/c$ the Mach number, $\hat{\mathbf{s}}$ the unit propagation direction of the shockwave at the array, and $\hat{\mathbf{m}}$ the unit propagation direction of the muzzle blast at the array (pointing from the shooter towards the array). The shock ray leaves the trajectory at the Mach angle, so [4], [5]
@@ -103,7 +105,7 @@ Stacking the pairs gives $\mathbf{D}\,\mathbf{k} = c\,\boldsymbol{\tau}$, where 
 - **Square solution (reference detector).** The three pairs that contain a reference microphone $r$ give a $3\times3$ system that is solved exactly.
 - **Least squares (FPGA and processor path).** All six pairs give $\hat{\mathbf{k}}_{\mathrm{LS}} = (\mathbf{D}^{\mathsf T}\mathbf{D})^{-1}\mathbf{D}^{\mathsf T} c\,\boldsymbol{\tau}$.
 
-The unnormalized solution $\mathbf{k}$ is a scaled slowness vector. Its magnitude is $c/c_{\mathrm{app}}$, where $c_{\mathrm{app}}$ is the apparent propagation speed across the array, so $\lVert\mathbf{k}\rVert \approx 1$ is a consistency check: a value far from one indicates an inconsistent TDOA set or a wavefront that is not plane. The direction is $\hat{\mathbf{k}} = \mathbf{k}/\lVert\mathbf{k}\rVert$. Because $c$ scales every element of $\mathbf{k}$ equally, an error in the assumed sound speed changes $\lVert\mathbf{k}\rVert$ but not $\hat{\mathbf{k}}$. The 40 °C mismatch scenario in Section 7.2 confirms this.
+The unnormalized solution $\mathbf{k}$ is a scaled slowness vector. Its magnitude is $c/c_{\mathrm{app}}$, where $c_{\mathrm{app}}$ is the apparent propagation speed across the array, so $\lVert\mathbf{k}\rVert \approx 1$ is a consistency check: a value far from one indicates an inconsistent TDOA set or a wavefront that is not plane. The direction is $\hat{\mathbf{k}} = \mathbf{k}/\lVert\mathbf{k}\rVert$. Because $c$ scales every element of $\mathbf{k}$ equally, an error in the assumed sound speed changes $\lVert\mathbf{k}\rVert$ but not $\hat{\mathbf{k}}$. A generator test with air at 40 °C and a detector assuming 343 m/s confirmed this (Section 8.1).
 
 Applied to the blast, $\hat{\mathbf{n}} = -\hat{\mathbf{k}}_{\mathrm{mb}}$, with
 
@@ -113,7 +115,7 @@ $$
 
 Applied to the shockwave, $\hat{\mathbf{s}} = \hat{\mathbf{k}}_{\mathrm{sw}}$. Fig. 1(b) and (c) show the two TDOA sets of the worked example; the blast set gives an azimuth of 149.72° and an elevation of 7.10°, against 149.74° and 7.38° true.
 
-**Far-field validity.** We computed the largest difference between the exact spherical-wave TDOA and the plane-wave TDOA over all six pairs and 20,000 random source directions. It is 1.86 µs at 25 m, 0.93 µs at 50 m, 0.23 µs at 200 m and 0.03 µs at 1500 m. Within the 50–1500 m design range the plane-wave error is therefore below 1 µs, an order of magnitude inside the per-pair budget of Section 5. The shockwave front is conical rather than spherical; its curvature across the array grows as the miss distance shrinks.
+**Far-field validity.** We computed the largest difference between the exact spherical-wave TDOA and the plane-wave TDOA over all six pairs and 20,000 random source directions. It is 1.86 µs at 25 m, 0.93 µs at 50 m, 0.23 µs at 200 m and 0.03 µs at 1500 m. Within the 50–1000 m design range the plane-wave error is therefore below 1 µs, an order of magnitude inside the per-pair budget of Section 5. The shockwave front is conical rather than spherical; its curvature across the array grows as the miss distance shrinks.
 
 > **TODO:** quantify the plane-wave error for the conical shockwave front as a function of miss distance, and score the shockwave direction $\hat{\mathbf{s}}$ in Section 7 (currently only the blast bearing is scored).
 
@@ -143,7 +145,7 @@ $$
 
 This needs only the two measured directions and the measured delay. Neither the bullet speed nor the miss distance appears. In the worked example of Fig. 1(d), $\alpha$ = 62.0° and $\Delta t$ = 215.4 ms give $d$ = 139.1 m, against 140.1 m true.
 
-**Scalar form.** The reference detector (`gs_det_shooter_locator.py`) instead solves, for the along-track coordinate $r$,
+**Scalar form.** The reference detector's constant-speed option (`gs_det_shooter_locator.py`, `[range] model = constant`) solves, for the along-track coordinate $r$,
 
 $$
 \Delta t = \frac{\sqrt{r^2 + b^2}}{c} - \frac{r + b\beta}{M c}, \qquad \beta = \sqrt{M^2 - 1},
@@ -151,7 +153,7 @@ $$
 
 which is the difference of the blast and shock arrival times of Paper 1, and reports $d = \sqrt{r^2 + b^2}$. In the plane of Fig. 2, $\hat{\mathbf{m}} = (r, b)/d$ and $\hat{\mathbf{s}} = (1/M,\ \beta/M)$, so $\hat{\mathbf{m}}\cdot\hat{\mathbf{s}} = (r + b\beta)/(M d)$ and the two forms are **identical**. We verified this numerically over 5000 random geometries ($1.2 \le M \le 3$, $1 \le b \le 50$ m, ranges up to 1500 m); the largest relative difference was $6\times10^{-13}$.
 
-The practical difference lies in the inputs. The scalar form needs estimates of $M$ and $b$. In the reference implementation $M$ comes from the angle-only Method A (Section 2.5) and $b$ from the shockwave amplitude through an assumed absolute calibration of the microphone chain. Both add error that the vector form does not have. The processor design (Section 4.9) therefore uses the vector form.
+The practical difference lies in the inputs. The scalar form needs estimates of $M$ and $b$. In the reference implementation $M$ comes from the angle-only Method A (Section 2.5) and $b$ from the shockwave amplitude through an assumed absolute calibration of the microphone chain. Both add error that the vector form does not have. The default solver (Section 3.4) therefore uses the measured directions and delay directly, with a drag-aware bullet model in place of the constant-speed assumption.
 
 **Validity bracket.** As a function of $r$, the right-hand side of the scalar equation has its minimum at $r = b/\beta$, which is the Mach-cone boundary $s_i = 0$ of Paper 1. The physical root lies at $r \ge b/\beta$. A root search starting near $r = 0$ brackets a second, non-physical root whenever $c\,\Delta t < b\,(1 - \beta/M)$, that is, at short range relative to the miss distance. The reference implementation searches $[0.1,\ 5000]$ m; in that case the search fails and the stage reports bearing only. In the random test above this happened in 87 of 5000 geometries. It never returned a wrong root.
 
@@ -177,7 +179,7 @@ where $\oplus$ denotes root-sum-square combination. Table 1 evaluates the angle 
 
 Below $\alpha \approx 25°$ the angle term alone exceeds 10 %: the shooter is firing almost along the line to the array, and the equation is ill-conditioned whatever the hardware.
 
-**Constant-speed assumption.** Both forms assume a bullet travelling at constant speed. With deceleration the shock reaching the array is emitted at a lower local Mach number and later than the constant-speed model predicts. Section 7.4 shows that the formula then overestimates range even with perfect inputs.
+**Constant-speed assumption.** Both forms assume a bullet travelling at constant speed. With deceleration the shock reaching the array is emitted at a lower local Mach number and later than the constant-speed model predicts. Section 7.6 shows that the formula then overestimates range even with perfect inputs, and Section 7.1 shows the same on real recordings. The reference detector therefore fits a drag-aware model by default (Section 3.4).
 
 ### 2.5 Mach Number and Caliber
 
@@ -191,17 +193,15 @@ $$
 
 It needs no amplitude calibration but is biased: $\hat{\mathbf{t}}$ and $\hat{\mathbf{m}}$ differ by $\alpha_b$, with $\sin\alpha_b = b/d$.
 
-**Method B (duration and amplitude).** For each caliber in the detector's reference library (length $L_b$, reference overpressure $\Delta P_0$ at reference miss distance $b_0$), the measured N-wave peak $\Delta P$ and duration $T_N$ are inverted for $b$ and $M$ using the laws
+**Method B (duration and amplitude).** For each calibre in the detector's reference library (bullet diameter $d_b$ and length $L_b$), the measured N-wave peak $\Delta P$ and duration $T_N$ are fitted with Whitham's far-field laws [5],
 
 $$
-\Delta P = \Delta P_0\left(\frac{b_0}{b}\right)^{1/2},
+\Delta P = K_P\,p_0\,\frac{(M^2-1)^{1/8}\,d_b}{L_b^{1/4}\,b^{3/4}},
 \qquad
-T_N = \frac{2}{M c}\sqrt{\frac{b\,L_b}{\beta}} .
+T_N = K_T\,\frac{M\,d_b\,(b/L_b)^{1/4}}{c\,(M^2-1)^{3/8}},
 $$
 
-The first gives $b$ directly; the second is solved for $M \in [1.001, 10]$ by root finding. $\Delta P$ in pascals requires the detector's own assumed full-scale calibration (175 Pa per unit normalized amplitude in `det_config.ini`).
-
-> **TODO (model):** these laws decay as $b^{-1/2}$ and lengthen as $b^{1/2}$. The current generator uses Whitham's far-field asymptotes, $\Delta P \propto (M^2-1)^{1/8} d\, L_b^{-1/4} b^{-3/4}$ and $T_N \propto M d\,(b/L_b)^{1/4}/[c\,(M^2-1)^{3/8}]$ [5] (Paper 1, Section 2.2). The detector need not share the generator's model, but it should either adopt the Whitham laws or state why the $b^{-1/2}$ law is preferred at these miss distances.
+with $p_0$ the ambient pressure, $K_P = 0.53$ and $K_T = 1.82$, the same laws as the generator of Paper 1. Eliminating $b$ leaves $T_N \propto M (M^2-1)^{-1/3} d_b^{4/3} L_b^{-1/3} \Delta P^{-1/3}/c$. Its Mach factor varies only by about ±5 % for $M$ = 1.4–2.6, so $T_N$ and $\Delta P$ fix the miss distance and the calibre well but the Mach number only weakly. Method B therefore uses Method A's Mach number, capped at the calibre's muzzle Mach number, and returns the miss distance and a per-calibre duration misfit. $\Delta P$ in pascals requires the detector's own assumed full-scale calibration (`det_config.ini [calibration]`).
 
 **Method C (geometric correction).** Using $b$ and $M_B$ from Method B, the range $r$ is solved with the scalar equation, giving $\sin\alpha_b = b/\sqrt{r^2 + b^2}$. The bullet direction is then rotated away from $\hat{\mathbf{m}}$ by $\alpha_b$ in the plane of $\hat{\mathbf{m}}$ and $\hat{\mathbf{s}}$,
 
@@ -212,21 +212,21 @@ $$
 
 and $M_C = 1/(\hat{\mathbf{s}}\cdot\hat{\mathbf{t}}_C)$.
 
-**Caliber.** Method B is run for every caliber in the library. Calibers without a real supersonic root are rejected; among the rest the one whose $M_B$ is closest to 2.25 is reported. The library currently holds two entries (5.56 NATO, $L_b = 23$ mm; 7.62 NATO, $L_b = 28$ mm) that share $\Delta P_0 = 7.5$ Pa at $b_0 = 50$ m, so the discriminating power is small. This stage is a demonstration of the approach, not a validated classifier. Fig. 1(e) shows the underlying feature: along the same trajectory, the peak-to-peak N-wave duration is 0.16, 0.23 and 0.33 ms for 5.56, 7.62 and 12.7 NATO. These calibers also leave the muzzle at different Mach numbers, so duration alone does not separate the effect of size from that of speed.
+**Calibre.** Both Method B and the range fit of Section 3.4 are run for every calibre in the library, which holds six calibres from 5.56 to 12.7 mm with sourced dimensions and ballistics (Section 3.1). The calibre is reported as a category (small, medium, big) and optionally as a class (the nominal bore). Calibres of similar $d_b^{4/3}/L_b^{1/3}$ (7.62×39, 7.62×51, 7.62×54R and 8.6×70) cannot be separated by the N-wave alone. Fig. 1(e) shows the underlying feature: along the same trajectory, the peak-to-peak N-wave duration is 0.16, 0.23 and 0.33 ms for 5.56, 7.62 and 12.7 NATO. These calibers also leave the muzzle at different Mach numbers, so duration alone does not separate the effect of size from that of speed.
 
 ---
 
 ## 3. Reference Detector
 
-The reference detector is a four-stage Python pipeline (Fig. 3). It reads one multichannel `.wav` file and its own configuration file, `det_config.ini`, and nothing else. It defines the algorithms that the FPGA implements and is the baseline against which the hardware path is compared.
+The reference detector is a four-stage Python pipeline (Fig. 3). It reads one multichannel `.wav` file and its own configuration file, `det_config.ini`, and nothing else. The installed array is selected by name (`mic_config`): the 0.30 m tetrahedron for simulation, `PILAR-V` for the real recordings, and design-study arrays. The detector defines the algorithms that the FPGA implements and is the baseline against which the hardware path is compared.
 
 ```mermaid
 flowchart TD
-  A["4-channel recording (.wav) + det_config.ini"] --> B["Stage 1: signal preparation. Optional room deconvolution, normalization, SW and MB onset detection, reliability flags"]
-  B --> C["Stage 2: TDOA. GCC-PHAT over 6 pairs, SW and MB separately, shared-reference windows"]
-  C --> D["Stage 3: locator. SW direction s, MB bearing n, range d"]
-  C --> E["Stage 4: classifier. Mach (methods A, B, C), caliber"]
-  D --> F["Shooter bearing, range, 3-D position"]
+  A["4-channel recording (.wav) + det_config.ini"] --> B["Stage 1: event classification. SW / MB candidates, features, shot assembly (bursts), onsets, T_N, real-time deadline"]
+  B --> C["Stage 2: TDOA. Band-limited cross-correlation over 6 pairs; SW onset-guided, MB two bands with closure check"]
+  C --> D["Stage 3: locator. SW direction s, MB bearing n, drag-aware range and calibre fit, fused bearing"]
+  C --> E["Stage 4: classifier. Mach (methods A, B, C), calibre category"]
+  D --> F["Shooter bearing, range, 3-D position, calibre category, flags"]
   E --> F
 ```
 
@@ -246,65 +246,107 @@ The detector is tested against signals from the generator of Paper 1. To keep th
 
 The detector legitimately knows its own installed geometry, its assumed speed of sound, its thresholds, its own reference library of ammunition types, and its own assumed hardware calibration. It does not know the shooter position, the trajectory, the weapon, the environment, or the generator's hardware model.
 
-> **TODO:** the detector's bullet lengths (23 mm, 28 mm) currently equal the generator's. Replace them with values from an independent published source and test with the generator overriding them.
+Both bullet libraries hold six calibres (5.56×45, 7.62×39, 7.62×51, 7.62×54R, 8.6×70 and 12.7×99 mm). Their muzzle velocities and drag decay lengths are computed independently from published muzzle velocities and G1/G7 ballistic coefficients (`python/ammo_data.csv`, `util_ballistic_library.py`) with a flat-fire point-mass solution. The exponential model $v(s) = v_0 e^{-s/\lambda}$ then matches the G1/G7 time of flight within 1.2 % while the bullet stays above Mach 1.1.
 
-### 3.2 Stage 1: Onset Detection
+The Stage-1 thresholds were tuned on real recordings (the Cipatat development set of Section 6.1), never on generator output.
 
-Integer PCM input is scaled to $[-1, 1]$. All channels are divided by one common peak so that inter-channel amplitude ratios are preserved.
+**Project limits.** The design covers outdoor use, supersonic bullets (Mach ≥ 1.1 where the shock is emitted), calibres up to 12.7 mm, ranges up to 1000 m and bursts up to 600 rounds per minute. A shot located closer than 50 m is flagged as friendly. A blast without a shockwave is listed but not reported as a shot.
 
-**Noise floor.** The noise RMS $\sigma$ of each channel is measured over the first $T_{\mathrm{noise}} = 5$ ms of the recording.
+### 3.2 Stage 1: Event Classification and Shot Assembly
 
-**Shockwave onset.** The onset is the first upward crossing of $\lvert x[n]\rvert > K_{\mathrm{sw}}\,\sigma$ with $K_{\mathrm{sw}} = 10$. Because a noise sample can cross the threshold a few samples before the true N-wave rise, the onset is moved to the largest $\lvert x\rvert$ within the next 0.3 ms, the leading peak of the N-wave. The N-wave peak $\Delta P$ is the sample value there, and the duration estimate is twice the time from that peak to the first zero crossing.
+Integer PCM input is scaled to $[-1, 1]$. All channels are divided by one common peak so that inter-channel amplitude ratios are preserved. Stage 1 then labels every event in the recording by its own frequency content and time structure (`gs_det_events.py`, method `classify`). A shockwave and a blast are each optional, and a blast does not have to follow a shockwave.
 
-**Muzzle-blast onset.** The search for the blast must start after the shockwave's reverberant tail has decayed, but a blind detector cannot know the reverberation time. The detector therefore waits for the signal to settle. Starting 5 ms after the shockwave onset, it moves forward in 1 ms steps until a 5 ms window has RMS below $3\sigma$. The search starts at the later of this point and $t_{\mathrm{sw}} + \Delta t_{\min}$ ($\Delta t_{\min} = 10$ ms) and ends at $t_{\mathrm{sw}} + \Delta t_{\max}$ ($\Delta t_{\max} = 5$ s). Within it, the 1 ms moving mean of $x^2$ is compared with $K_{\mathrm{mb}}\,\sigma^2$, $K_{\mathrm{mb}} = 20$, and the onset is the first upward crossing. If the energy is already above the threshold at the start of the search, the start is reported as the onset and the event is flagged **unreliable**.
+**Candidates.** Candidates are the peaks of the channel-averaged 1–4 kHz envelope and of the 150–1000 Hz (MB-band) envelope that rise at least 10 dB above their noise floor.
 
-**Shockwave consistency.** If the spread of shockwave onsets across channels exceeds three times $L/c$, the detection has probably caught reverberation or noise rather than the wavefront, and the event is flagged.
+**Features.** Each candidate is described by five features:
 
-**Optional room deconvolution.** For a fixed installation, the room or site response can be measured once with a logarithmic sweep (40 Hz–20 kHz, 1 s) played at installation time [19]. Each channel's impulse response $\hat{h}$ is estimated by regularized division,
+- the 1–4 kHz level above noise;
+- the crest of the 1–4 kHz envelope (peak against its 20 ms surroundings);
+- the 10–90 % rise time of the leading pressure excursion (median over channels);
+- the high-frequency excess (1–4 kHz level above noise minus MB-band level above noise);
+- the prominence (MB-band level against the median of the 50–250 ms before the event).
+
+**Rules.** Table 3 gives the classification rules. Of several shockwaves, the earliest within 6 dB of the strongest starts the shot. The shockwave's first 25 ms and its echo tail are not searched for the blast. The tail lasts until the 50 Hz–4 kHz level stays within 10 dB of the noise floor for 30 ms. This matters because the low-frequency terrain echoes of a strong shockwave look exactly like a blast and can last more than a second. Three exceptions keep near shots:
+
+- a candidate inside the tail is accepted when it stands at least 15 dB above the 20–60 ms before it and arrives at most 75° from the shockwave direction;
+- a shockwave-like event outside the shockwave train with a blast spectrum (high-frequency excess ≤ 6 dB) is also a blast candidate, because blasts closer than about 90 m rise as fast as a shockwave;
+- with an array, a blast is paired only if it arrives at most 75° from the shockwave direction. The angle between the two is $\arccos(1/M)$, 25–70° for the library; 28–64° was measured.
+
+**Table 3.** Stage-1 classification rules (`det_config.ini [detection]`).
+
+| Event | Rule |
+| --- | --- |
+| Shockwave | 1–4 kHz level ≥ 25 dB above noise, crest ≥ 14 dB, rise ≤ 0.10 ms |
+| Blast candidate | not a shockwave; MB-band level ≥ 11 dB above noise; high-frequency excess ≤ 12 dB; prominence ≥ 6 dB |
+| Blast choice | score = prominence − 0.3 × high-frequency excess (clipped to ±15 dB); the earliest candidate within 3 dB of the best score |
+
+**Onsets and features.** The onset of an event is the first sample at which its envelope reaches 30 % of the event's peak. The shockwave uses a 0.1 ms envelope of its band. The blast uses the envelope of a causal band-pass filter, because a zero-phase filter rings before the event and moved blast onsets about 20 ms early. Per channel, the stage reports the onset, the shockwave peak $\Delta P$ and the N-wave duration $T_N$. $T_N$ is measured from the front to the rear shock (the two steepest rises) after a 100 Hz high-pass and ×8 upsampling. The earlier estimate, twice the time from the leading peak to the first zero crossing in whole samples, was 20–40 % short.
+
+**Shot assembly.** With `multi_shot`, `detect_shots` finds every shot in the file. Each shockwave is paired with the blast at the **common SW-to-MB delay**: the earliest delay matched by the most shockwaves, within 8 ms or 2 %. Echoes and the blast trains of bursts are therefore not paired. Supersonic rounds need no minimum interval, so bursts faster than the 600 rpm limit are still separated. For blast-only events, of two blasts closer than 90 ms the weaker is dropped as an echo.
+
+**Real-time deadline.** A shock heard at the array was emitted at a point $s_e$ on the trajectory with the bullet at Mach ≥ 1.1, so the delay to the blast is at most $s_e/c - t_{\mathrm{bullet}}(s_e)$ for any miss distance. With the library at 5 °C and the 1000 m limit, the longest delay of any calibre is 1.45 s, and with a 5 % margin the blast deadline is 1.52 s. Each shot gets an early report at its shockwave (supersonic shot, shockwave direction, a calibre hint) and a final report at the blast plus 30 ms, or at the deadline for a shockwave-only shot.
+
+The earlier per-channel threshold detector (an amplitude threshold for the shockwave, an energy-settling search for the blast) remains available as method `threshold`.
+
+### 3.3 Stage 2: TDOA by Band-Limited Cross-Correlation
+
+For a pair $(a,b)$ with windowed signals $x_a, x_b$, the generalized cross-correlation [20], [21] with a frequency weight $\psi(f)$ is
 
 $$
-\hat{H}(f) = \frac{Y(f)\,S^*(f)}{\lvert S(f)\rvert^2 + \lambda\max_f \lvert S(f)\rvert^2}, \qquad \lambda = 0.01,
+\hat{R}_{ab}(\tau) = \mathcal{F}^{-1}\!\left\{\psi(f)\,X_b(f)\,X_a^*(f)\right\}(\tau), \qquad
+\hat{\tau}_{ab} = \arg\max_{\lvert\tau\rvert \le \tau_{\max}} \hat{R}_{ab}(\tau).
 $$
 
-with $S$ the sweep spectrum and $Y$ the recorded response, and the live signal is deconvolved with the same regularized inverse before onset detection. When deconvolution is applied, Stage 2 replaces GCC-PHAT with direct peak timing (shockwave: −0.1 to +0.5 ms around the onset; blast: +0.5 to +3 ms, because the Friedlander peak follows its onset).
+The default method (`xcorr`) correlates the band-passed event, so $\psi(f) = \lvert H(f)\rvert^2$ for a zero-phase band-pass $H$. The bands are 1–8 kHz for the shockwave, and 300–3000 Hz and 150–1000 Hz for the blast. Windows are Tukey-tapered (0.2), and the correlation is interpolated by a factor of 16. The phase transform, $\psi(f) = 1/\lvert X_b X_a^*\rvert$ [20], [22], is kept as method `gcc_phat`. It whitens the cross-spectrum, which sharpens impulsive peaks, but it fails when the background noise is common to all channels. On the Cipatat recordings, inter-channel noise correlation was 0.8–0.9, and PHAT returned about 0 µs for almost every pair.
 
-The outputs are a normalized copy of the recording and, per channel, the onset times, $\Delta P$, $T_N$, the blast amplitude, the noise RMS and the reliability flags.
+**Shared-reference windowing.** All four channels of an event are windowed around **one** reference time, the onset detected on a reference channel. Blast windows span 5 ms before to 30 ms after it. If each channel were windowed around its own detected onset, the windows would already be shifted by the onset difference $t_b - t_a$, and the correlation would measure only the residual $\tau_{ab} - (t_b - t_a)$. That residual is close to zero, so the estimator would report $\hat{\tau} \approx 0$ regardless of the true direction.
 
-### 3.3 Stage 2: TDOA by GCC-PHAT
+**Onset-guided shockwave timing.** A 4.5 ms shockwave window also contains the ground-reflected shock. With a large array, the correlation can lock onto the reflection; in the generator, a 1 m array overestimated range by 88–92 % this way. The shockwave TDOA is therefore the difference of the two channels' own Stage-1 onsets, plus a correction from a cross-correlation of short windows (0.3 ms before to 0.6 ms after each onset, lag ±0.15 ms). These windows end before the reflection, and this is the one place where per-channel windows are correct: the onsets carry the delay and the correlation only refines it. With this change the 1 m array located within 2 %.
 
-For a pair $(a,b)$ with windowed signals $x_a, x_b$, the generalized cross-correlation with phase transform [20], [21] is
+**Blast closure.** For each blast band, the six TDOAs must satisfy $\tau_{ab} = \tau_{0b} - \tau_{0a}$. When the worst closure residual exceeds 50 µs, the window is shortened to 1/2 and 1/4. This is needed because in a burst the shockwave or an echo of a later round can fall into the 30 ms blast window. The band whose TDOAs close best is kept.
 
-$$
-\hat{G}_{ab}(f) = \frac{X_b(f)\,X_a^*(f)}{\lvert X_b(f)\,X_a^*(f)\rvert}, \qquad
-\hat{\tau}_{ab} = \arg\max_{\lvert\tau\rvert \le \tau_{\max}} \mathcal{F}^{-1}\{\hat{G}_{ab}\}(\tau).
-$$
+The six TDOAs of each event, $\Delta t$, $\Delta P$, $T_N$ and the closure residuals are passed to Stages 3 and 4.
 
-The PHAT weighting whitens the cross-spectrum so that the correlation peak is sharp for impulsive signals [20], [22]. The reference detector interpolates by zero-padding the inverse transform by a factor of 16 and searches $\lvert\tau\rvert \le \tau_{\max} = 1$ ms, which covers the 875 µs geometric limit.
+### 3.4 Stage 3: Directions, Range and Calibre
 
-**Shared-reference windowing.** All four channels of an event are windowed around **one** reference time, the onset detected on a reference channel (the lowest-numbered channel with a shockwave and a reliable blast detection). Shockwave windows span 3 ms before to 15 ms after it; blast windows span 6 ms before to 80 ms after. This choice is essential. If each channel were windowed around its own detected onset, the windows would already be shifted by the onset difference $t_b - t_a$, and GCC-PHAT would measure only the residual $\tau_{ab} - (t_b - t_a)$. That residual is close to zero, so the estimator would report $\hat{\tau} \approx 0$ regardless of the true direction.
+**Directions.** Stage 3 solves $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$ by least squares over the three pairs that contain the reference microphone, which is exact for four microphones (Section 2.3), and reports $\lVert\mathbf{k}\rVert$ for both.
 
-The six TDOAs of each event, the reference-channel delay $\Delta t$, $\Delta P$ and $T_N$, and the closure residuals are passed to Stages 3 and 4.
+**Drag-aware range and calibre.** For every calibre in the library, the stage fits the shooter distance $D$ and the trajectory angle with the exponential drag model. The shock is emitted where the local Mach angle meets the array. The fit minimizes the sum of squared normalized residuals of four quantities:
 
-### 3.4 Stages 3 and 4
+- the angle between $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$;
+- the delay $\Delta t$ ($\sigma$ = 0.2 ms);
+- the logarithm of $T_N$, from the Whitham law of Section 2.5 ($\sigma$ = 0.3);
+- the logarithm of the shockwave peak in pascals, which needs the detector's assumed full-scale calibration ($\sigma$ = 0.35).
 
-Stage 3 solves $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$ with the square solution of Section 2.3, reports $\lVert\mathbf{k}\rVert$ for both, and, if the blast is available and $M_A > 1.01$, estimates range with the scalar equation of Section 2.4. It obtains $b$ from a user-supplied value, from the shockwave amplitude with the library's first caliber, or, as a last resort, a fixed 10 m. The 3-D position is $d\,\hat{\mathbf{n}}$. Stage 4 runs Methods A–C and the caliber test of Section 2.5. Without a reliable blast, both stages report the shockwave direction only.
+The angle and the delay alone fix $D$ and the trajectory angle for any calibre that is fast enough. $T_N$ and $\Delta P$ mainly fix the miss distance, and they are what separates calibres. A coarse grid finds the basins, and Nelder–Mead refines the best few.
 
-**Table 3.** Reference detector parameters (`det_config.ini`).
+The angle uncertainty is computed per shot from the array geometry and the timing errors (3 µs per microphone for the shockwave and 5 µs for the blast, raised to what the shot's closure residuals show), with a 1.0° floor. The reported bearing is the blast direction rotated onto the cone around $\hat{\mathbf{s}}$ that the best fit allows. The raw blast bearing is kept in the output.
+
+The speed of sound comes from the configured air temperature, which also scales each calibre's decay length with air density. The best fit gives the range, the miss distance, the bullet speed and the calibre. The calibre is reported at two levels: the **category** (small < 7.62 mm, medium 7.62 to < 12.7 mm, big 12.7–40 mm), which is always reported, and the optional **class** (the nominal bore number). Shots are flagged `friendly` closer than 50 m and `beyond_max_range` beyond 1000 m. The constant-speed scalar solve of Section 2.4 remains available as `[range] model = constant`.
+
+### 3.5 Stage 4: Mach Number
+
+Stage 4 runs Methods A–C of Section 2.5 on the first shot of the file and reports a best-guess calibre category independently of Stage 3.
+
+**Table 4.** Reference detector parameters (`det_config.ini`).
 
 | Group         | Parameter                                      | Value                                          |
 | ------------- | ---------------------------------------------- | ---------------------------------------------- |
-| Geometry      | Tetrahedron edge $L$                           | 0.30 m                                         |
-| Physics       | Speed of sound $c$                             | 343 m/s                                        |
-| Detection     | SW threshold $K_{\mathrm{sw}}$                 | 10 × noise RMS                                 |
-|               | MB energy threshold $K_{\mathrm{mb}}$          | 20 × noise power                               |
-|               | MB search $[\Delta t_{\min}, \Delta t_{\max}]$ | 10 ms – 5 s                                    |
-|               | Noise window                                   | 5 ms                                           |
-| TDOA          | Interpolation factor                           | 16                                             |
-|               | SW window                                      | −3 ms … +15 ms                                 |
-|               | MB window                                      | −6 ms … +80 ms                                 |
-|               | Maximum lag                                    | 1 ms                                           |
-| Calibration   | Assumed peak at full scale                     | 175 Pa                                         |
-| Deconvolution | Sweep, RIR length, $\lambda$                   | 40 Hz–20 kHz / 1 s, 2 s, 0.01 (off by default) |
+| Geometry      | Array preset                                   | `Tetrahedral-0,3` (simulation), `PILAR-V` (real recordings) |
+| Physics       | Speed of sound $c$                             | from air temperature (343 m/s at 20 °C)        |
+| Detection     | SW band, MB band                               | 1–4 kHz, 150–1000 Hz                           |
+|               | SW level, crest, rise                          | ≥ 25 dB, ≥ 14 dB, ≤ 0.10 ms                    |
+|               | MB level, HF excess, prominence                | ≥ 11 dB, ≤ 12 dB, ≥ 6 dB                       |
+|               | SW–MB pairing tolerance; minimum delay          | 8 ms or 2 %; 30 ms                             |
+|               | Blast deadline                                  | auto: 1.52 s                                   |
+| TDOA          | Method                                          | `xcorr` (`gcc_phat` optional)                  |
+|               | SW band; SW timing                             | 1–8 kHz; onset-guided, ±0.15 ms correction     |
+|               | MB bands; MB window                            | 300–3000 Hz and 150–1000 Hz; −5 … +30 ms       |
+|               | MB closure tolerance                           | 50 µs                                          |
+|               | Interpolation factor                           | 16                                             |
+| Range         | Model; Mach minimum                            | drag; 1.1                                      |
+|               | Search; report limits                          | 5–1200 m; 50 m (friendly), 1000 m              |
+| Calibration   | Assumed peak at full scale                     | 1520 Pa (PILAR-V); 225 Pa (IM73A135 design study) |
 
 ---
 
@@ -312,150 +354,138 @@ Stage 3 solves $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$ with the square solutio
 
 ### 4.1 Platform and Partition
 
-The target is a Terasic DE10-Standard board [23] with a Cyclone V SX system-on-chip (5CSXFC6D6F31C6): FPGA fabric with 41,910 ALMs, 553 M10K memory blocks and 112 DSP blocks, plus a dual-core ARM Cortex-A9 hard processor system (HPS). The fabric runs from a single 100 MHz clock.
+The target is a Terasic DE10-Standard board [23] with a Cyclone V SX system-on-chip (5CSXFC6D6F31C6, speed grade C6). It has FPGA fabric with 41,910 ALMs, 553 M10K memory blocks and 112 DSP blocks, a dual-core ARM Cortex-A9 hard processor system (HPS), and 64 MB of SDRAM on the FPGA side. The fabric runs from a single 100 MHz clock. The DE10-Nano [32] (5CSEBA6U23I7) has the same fabric resources in a slower industrial speed grade and is supported as an alternative build (Section 7.4).
 
-The partition follows one rule: **anything that touches samples or timestamps runs in the FPGA; the processor only handles per-event mathematics.** All event times come from the FPGA sample counter, and the processor never timestamps anything. Operating-system scheduling jitter can therefore delay a report but cannot corrupt a measurement.
+The partition follows one rule: **anything that touches samples or timestamps runs in the FPGA; the processor only handles per-event mathematics.** All event times come from the FPGA sample counter, and the processor never timestamps anything. Software scheduling jitter can therefore delay a report but cannot corrupt a measurement. Concretely, the FPGA covers conditioning, the Stage-1 classifier, tail tracking, window capture, job scheduling and correlation. The processor covers shot assembly and SW-to-MB pairing, sub-sample TDOA refinement, directions, the drag-aware range and calibre fit, and reporting.
 
 Development is organized in four milestones:
 
-- **A:** the GCC-PHAT engine. Built and verified in simulation.
-- **B:** the continuous detection chain. Built, verified in simulation and area-optimized.
-- **C:** control registers, result mailbox and processor software. Designed and budgeted.
+- **A:** the correlation engine. Built and verified in simulation.
+- **B:** the continuous detection chain (`gsl_core`). Built, verified in simulation, synthesized and timing-closed in Quartus Prime.
+- **C:** the processor interface (`gsl_mm`: control registers, message mailbox, replay DMA) is built, verified and timing-closed. The Platform Designer system with a Nios V/g soft processor is scripted. The processor software beyond reading and printing the mailbox is designed and budgeted.
 - **D:** the ADC interface and analog front end. Designed and budgeted.
 
-Nothing has yet been compiled with the vendor tools, so timing closure at 100 MHz is unverified. Fig. 4 shows the dataflow.
+No part has yet run on a board. Fig. 4 shows the dataflow.
 
 ```mermaid
 flowchart LR
-  SRC["replay_src / adc_if (D)"] --> TB["timebase"] --> FE["fe_cond"]
-  FE --> SWR["sw_ring 4096 x 72"]
-  FE --> SWD["sw_det"]
-  FE --> DEC["mb_decim (÷5)"]
-  DEC --> MBR["mb_ring 4096 x 72"]
-  DEC --> MBD["mb_det"]
-  SWD --> ES["evt_sched"]
-  MBD --> ES
-  SWR --> GE["gcc_engine: loader, 2 FFT, xspec_phat, 3 IFFT, peak_search"]
+  SRC["replay_src / adc_if (D)"] --> TB["timebase"] --> FE["fe_cond (100 kHz)"]
+  FE --> SWR["SW ring 8192 x 72 (100 kHz)"]
+  FE --> HB["hb_dec2 (÷2)"] --> S1["s1fe: Stage 1 at 50 kHz"]
+  FE --> DEC["mb_decim (÷5)"] --> MBR["MB ring 4096 x 72 (20 kHz)"]
+  S1 --> ES["evt_sched"]
+  SWR --> GE["gcc_engine: loader, 2 FFT, xspec (XCORR / PHAT), 3 IFFT, peak_search"]
   MBR --> GE
   ES --> GE
-  GE --> MB["result_mbox (C)"] --> CPU["HPS processor (C)"]
+  S1 --> MX["gsl_mbox (C)"]
+  ES --> MX
+  GE --> MX --> CPU["Nios V / HPS (C)"]
+  CPU -->|"jobs, config"| ES
 ```
 
-**Fig. 4.** FPGA dataflow. Blocks marked (C) or (D) are planned. In Milestone B, `replay_src` plays recordings from a FIFO in place of the ADC.
+**Fig. 4.** FPGA dataflow. Blocks marked (C) or (D) belong to those milestones. `replay_src` plays recordings from SDRAM, through the replay DMA, in place of the ADC.
 
 ### 4.2 Sampling and Window Sizing
 
-The four channels are sampled simultaneously at 100 kHz. Shockwave energy extends to about 10 kHz, so this rate allows a gentle anti-alias filter near 25 kHz with small group delay (Section 5.3). The shockwave path keeps the full rate. The blast path is decimated by 5 to 20 kHz, which is safe because blast energy at range lies below about 1 kHz [4].
+The four channels are sampled simultaneously at 100 kHz. Shockwave energy extends to about 10 kHz, so this rate allows a gentle anti-alias filter near 25 kHz with small group delay (Section 5.3). The shockwave capture ring keeps the full rate, and the blast path is decimated by 5 to 20 kHz, which is safe because blast energy at range lies below a few kilohertz [4]. The Stage-1 classifier needs nothing above 15 kHz (Section 3.2), so it runs at 50 kHz behind a half-band decimator. That halves its ring memory.
 
-**Table 4.** Window sizing. A single FFT size serves both paths. Circular wrap within $\pm\tau_{\max}$ is avoided because $N_{\mathrm{FFT}} \ge$ window + maximum lag.
+**Table 5.** Correlation windows (the defaults of Section 3.3). A single FFT size serves both paths. Circular wrap within $\pm\tau_{\max}$ is avoided because $N_{\mathrm{FFT}} \ge$ window + maximum lag.
 
-| Path         | Rate    | Window      | Samples | + maximum lag | $N_{\mathrm{FFT}}$ |
-| ------------ | ------- | ----------- | ------- | ------------- | ------------------ |
-| Shockwave    | 100 kHz | −3 … +15 ms | 1800    | 100           | 2048               |
-| Muzzle blast | 20 kHz  | −6 … +80 ms | 1720    | 20            | 2048               |
+| Path         | Rate    | Window       | Samples | Maximum lag      | $N_{\mathrm{FFT}}$ |
+| ------------ | ------- | ------------ | ------- | ---------------- | ------------------ |
+| Shockwave    | 100 kHz | −1.5 … +3 ms | 450     | 114 (1.14 ms)    | 2048               |
+| Muzzle blast | 20 kHz  | −5 … +30 ms  | 700     | 23 (1.15 ms)     | 2048               |
+
+The maximum lags cover the 1.04 ms geometric limit of the PILAR-V sensor and the 0.875 ms limit of the 0.30 m tetrahedron. Window lengths, offsets, lags and tapers are run-time registers.
 
 ### 4.3 Front-End Conditioning (`fe_cond`)
 
-Each channel passes through an offset, a Q2.14 gain, a 9-tap fractional-delay FIR and a DC blocker. The delay trim covers ±1 sample in 1/128-sample steps, with an error of at most 0.025 sample (0.25 µs) below 20 kHz, and is an exact unit impulse at zero trim. It is intended for per-channel calibration of front-end delay mismatch (Section 5.3). The DC blocker uses shifts only, with a 1.94 Hz corner. The latency is a constant 4 samples on every channel and is subtracted from the timestamps, so every downstream time refers to the moment the sound reached the microphone.
+Each channel passes through an offset, a Q2.14 gain, a 9-tap fractional-delay FIR and a DC blocker. The delay trim covers ±1 sample in 1/128-sample steps, with an error of at most 0.025 sample (0.25 µs) below 20 kHz, and is an exact unit impulse at zero trim. It is intended for per-channel calibration of front-end delay mismatch (Section 5.3). The DC blocker uses shifts only, with a 1.94 Hz corner. One shared multiplier serves the four channels, 17 cycles per channel. The latency is a constant 4 samples on every channel and is subtracted from the timestamps, so every downstream time refers to the moment the sound reached the microphone.
 
-### 4.4 Shockwave Detector (`sw_det`)
+### 4.4 Stage-1 Classifier (`hb_dec2`, `s1fe`)
 
-The noise floor of each channel is the mean square over 512-sample blocks. A block is accepted only if no candidate, qualification or hold-off occurred in it, and the floor is never allowed to fall below a minimum `noise_min`. A **candidate** is an upward crossing of $x^2 > 100\cdot\max(\text{noise}, \text{noise\_min})$, i.e. 10 × RMS as in the reference detector, on any channel. The lowest-numbered channel that crossed becomes the reference.
+**Decimation.** `hb_dec2` is a 23-tap linear-phase half-band filter (pass band to 15 kHz with 0.0014 dB ripple, stop band from 35 kHz at ≤ −77 dB) followed by ÷2. Output $m$ is centred on input $2m$, so the filter delay is removed by construction. One multiplier computes all four channels in 99 cycles per output.
 
-In continuous operation, an amplitude test alone also fires on the muzzle blast. Each candidate is therefore **qualified** over the next 1 ms on the reference channel. With $P = \max(\max x, 0)$ and $Q = \max(-\min x, 0)$, it is accepted as a shockwave only if all three conditions hold:
+**Streams and rings.** `s1fe` implements the `classify` method of Section 3.2 sample by sample, with causal filters in place of the reference's zero-phase ones and streaming noise trackers in place of whole-record statistics. `s1_stream` runs a biquad filter bank (broadband, 1–4 kHz, 150–1000 Hz and the tail band), Hilbert envelopes and moving sums, in about 620 cycles per frame against 2,000 available at 50 kHz. It stores the envelopes in rings as 16-bit logarithmic floats. A stream's value is written at the reference detector's aligned sample index (filter, Hilbert and averaging delays removed), so ring indices compare directly with the Python code. The rings hold 164 ms ($2^{13}$ samples), of which 80 ms is queueing slack.
 
-- **Symmetry:** $\min(P, Q) \ge 0.5\,\max(P, Q)$. An N-wave swings almost equally positive and negative; a Friedlander blast does not.
-- **Duration:** the positive and negative peaks are at most 0.6 ms apart.
-- **Margin:** $\max(P, Q)^2 \ge 9 \times$ the candidate threshold, i.e. the peak is at least 3 × the trigger level.
+**Candidates and features.** `s1_cand` scans the decimated 1–4 kHz and MB-band rings in blocks, merges the two peak lists in time order and keeps peaks at least 10 dB above the noise floor. `s1_feat` evaluates each candidate once all rings reach 48 ms past it. It computes the features and class of Table 3, the sustained shockwave onset, and the blast peak and onset, and emits one event record. A candidate that waited longer than the slack is counted; this counter must stay zero. `s1_tail` follows up to four shockwave echo tails and reports where each ends (capped at 2 s).
 
-In the generated scenarios, N-waves measured a symmetry ratio of 0.89–1.04 at 15–1500 m and blasts 0.15–0.17, and N-wave peaks were 0.18 ms apart. A front-steepness test was tried first and rejected, because below about 50 m blast fronts become as steep as shockwave fronts (steepness 0.21–0.30 against 0.34). The duration and margin tests were added after a weak 1500 m blast in 0.2 Pa noise passed the symmetry test alone.
+Stage-1 times are doubled into 100 kHz units inside `gsl_core`, so their resolution is 20 µs. They select the correlation windows; the TDOAs themselves come from the 100 kHz and 20 kHz rings. Shot assembly (Section 3.2) uses the event and tail records and runs on the processor.
 
-A confirmed shockwave produces a record with its onset time, reference channel and per-channel peak features. It also starts a 10 ms blanking interval for the blast detector and a 20 ms hold-off. A rejected candidate produces nothing.
+### 4.5 Capture Rings and Job Scheduling (`cap_ring`, `mb_decim`, `evt_sched`)
 
-### 4.5 Blast Decimator and Detector (`mb_decim`, `mb_det`)
+The decimator `mb_decim` is a 63-tap linear-phase FIR (Kaiser window, $\beta = 6$, cut-off 7 kHz) with unit DC gain, 0.02 dB ripple up to 4 kHz and more than 71 dB rejection from 16 kHz. Its 31-sample group delay is removed from the output timestamps.
 
-The decimator is a 63-tap linear-phase FIR (Kaiser window, $\beta = 6$, cut-off 7 kHz) with unit DC gain, 0.02 dB ripple up to 4 kHz and more than 71 dB rejection from 16 kHz. Its 31-sample group delay is removed from the output timestamps. One multiply-accumulator serves all four channels in sequence.
+Both streams are written continuously into dual-port rings: 8192 × 72 bits for the shockwave path (82 ms at 100 kHz) and 4096 × 72 bits for the blast path (205 ms at 20 kHz). The scheduler assigns each event an identifier. It turns every shockwave into one shockwave job, and every blast candidate into one job per enabled blast band. A job is released once the last sample of its window is in the ring. A job whose window start could be overwritten during loading is dropped and reported as late. The processor can also submit jobs of its own, for example a blast retry on a shorter window or another band after a failed closure test (Section 3.3).
 
-The blast detector computes a 16-sample sliding energy per channel and triggers when it exceeds 20 × the noise power on any channel. It reproduces the reference detector's settling logic, with three additions found necessary in simulation:
-
-- **Latched arming.** The detector arms once all channels have stayed below 3 × RMS for 5 ms, and then stays armed until it triggers or a new shockwave blanking begins. Without the latch, one blast in an 8-shot burst was missed because its front crossed the settle level one sample before the trigger level.
-- **Held events.** A trigger during shockwave qualification is held. If the shockwave is then confirmed, the trigger was the shockwave's own energy and is dropped together with its hold-off. If the candidate is rejected, the held trigger was a real blast and is released with its original onset.
-- **Onset back-tracking.** The reported onset is the oldest sample in the 16-sample window whose square exceeds the threshold, converted back to the 100 kHz time base.
-
-A 200 ms settle timeout arms the detector even if the signal never settles; such events are marked unreliable. Pairing of shockwave and blast events, and the $\Delta t_{\max}$ limit, are left to the processor.
-
-### 4.6 Capture Rings and Event Scheduling (`cap_ring`, `evt_sched`)
-
-Both streams are written continuously into 4096-word × 72-bit dual-port rings: 41 ms of history for the shockwave path and 205 ms for the blast path. The scheduler assigns each record an event identifier and releases it as a GCC-PHAT job once the last sample of its window is in the ring. A job whose window start could be overwritten during loading is dropped and counted as late.
-
-Two kinds of overlap occur in practice, and windows are **masked** rather than shortened:
-
-- **A shockwave inside a blast window.** At 900 rounds per minute and 200 m, a later shot's shockwave lands 9.5 ms after an earlier shot's blast, inside its 86 ms window. Every remembered shockwave onset that overlaps a blast window is masked from 1 ms before to 3 ms after it.
-- **A later blast inside a shockwave window.** At short range the blast follows the shockwave within the 18 ms window. Blasts that occur **after** the shockwave onset are masked from 1 ms before them to the end of the window. Earlier blasts are not masked, because in a burst a previous shot's blast precedes the shockwave by only 9.3 ms and masking it would cut the shockwave.
-
-Masked samples are zeroed on all four channels by the loader.
-
-### 4.7 GCC-PHAT Engine (`gcc_engine`)
+### 4.6 Correlation Engine (`gcc_engine`)
 
 A job turns one four-channel window into six correlations with only five transforms:
 
-1. **Load** (`gcc_loader`). Two real channels are packed into each complex sequence, $z_0 = x_0 + j x_1$ and $z_1 = x_2 + j x_3$, written in bit-reversed order and zero-padded to 2048 points.
+1. **Load** (`gcc_loader`). The window is read from the ring and Tukey-tapered. Two real channels are packed into each complex sequence, $z_0 = x_0 + j x_1$ and $z_1 = x_2 + j x_3$, written in bit-reversed order and zero-padded to 2048 points.
 2. **Two forward FFTs** (`fft2048`). The FFT is radix-2 decimation-in-time, in place, with 18-bit data and twiddles and block floating point. It performs one butterfly per clock (11,264 butterflies) and takes 11,321 cycles per transform.
-3. **Cross-spectra and PHAT** (`xspec_phat`). The channel spectra are separated with the standard two-for-one identity [24],
+3. **Cross-spectra and weighting** (`xspec`). The channel spectra are separated with the standard two-for-one identity [24],
    $$X_A[k] = \tfrac{1}{2}\left(Z[k] + Z^*[N-k]\right), \qquad X_B[k] = \tfrac{1}{2j}\left(Z[k] - Z^*[N-k]\right).$$
-   The six cross-spectra $G_{ab} = X_b X_a^*$ are formed and normalized to constant magnitude with a reciprocal-square-root ROM. Both components are scaled by the same real factor, so the phase is exact and the ROM's 0.1 % error affects magnitude only. A band mask keeps bins 20–512 for the shockwave (0.98–25 kHz) and 10–205 for the blast (98 Hz–2.0 kHz).
+   The six cross-spectra $G_{ab} = X_b X_a^*$ are formed and weighted.
+   - **XCORR mode** (default) applies the $\lvert H\rvert^2$ weight of the job's band from a ROM bank (shockwave 1–8 kHz; blast 300–3000 Hz or 150–1000 Hz), in two passes with a per-pair output shift.
+   - **PHAT mode** normalizes to constant magnitude with a reciprocal-square-root ROM, scaling both components by the same real factor so the phase is exact.
 4. **Three inverse FFTs.** Two Hermitian-symmetric cross-spectra are packed into one complex sequence, $W = G_A + jG_B$, so that $\mathcal{F}^{-1}\{W\} = r_A + j r_B$ yields two real correlations at once.
-5. **Peak search** (`peak_search`). For each pair over $\pm\tau_{\max}$, the engine reports the integer-lag peak, its value, and the largest $\lvert r\rvert$ more than 2 samples away (the sidelobe). It also streams the correlation samples around each peak to the processor.
+5. **Peak search** (`peak_search`). For each pair over $\pm L$, the engine reports the integer-lag peak, its value, and the largest $\lvert r\rvert$ off the peak (the sidelobe). It also returns the correlation over $\pm(L+E)$, with $E = 16$, so that the processor's interpolator has taps beyond the search range. Without the extension, low-band blast peaks near $\pm L$ were biased by up to 35 µs.
 
-The peak-to-sidelobe ratio and the sub-sample refinement are computed by the processor. Refinement uses a 32-tap windowed-sinc interpolator on a 1/16-sample grid, which replaces the reference detector's zero-padded inverse FFT and is valid because the correlation is band-limited.
+Sub-sample refinement is done by the processor with a windowed-sinc interpolator on a 1/16-sample grid, which is valid because the correlation is band-limited.
 
-**Table 5.** Measured cycle counts per job at 100 MHz.
+**Table 6.** Measured cycle counts per job.
 
-| Step                              | Cycles              | Time        |
-| --------------------------------- | ------------------- | ----------- |
-| Load (ring → $z_0$, $z_1$, masks) | 2,052               | 21 µs       |
-| 2 × FFT                           | 2 × 11,321          | 226 µs      |
-| Cross-spectra and PHAT            | 6,167               | 62 µs       |
-| 3 × IFFT                          | 3 × 11,321          | 340 µs      |
-| Peak search (SW / MB)             | 406 / 86            | 4 / 1 µs    |
-| **Job total (SW / MB)**           | **65,239 / 64,919** | **0.65 ms** |
+| Step                                          | Cycles (SW / MB)    |
+| --------------------------------------------- | ------------------- |
+| 2 × FFT + 3 × IFFT                            | 5 × 11,321          |
+| Load, cross-spectra (two passes), peak search | 14,887 / 14,523     |
+| **Job total, XCORR mode**                     | **71,492 / 71,128** |
+| Job total, PHAT mode                          | ≈ 65,300            |
 
-### 4.8 Resources
+At 100 MHz a job takes 0.71 ms. With the 2 ms job budget, the engine needs at least 36 MHz, and the Stage-1 stream needs at least 24 MHz.
 
-**Table 6.** Indicative resources from Yosys (`synth_intel_alm -family cyclonev`) after area optimization. Vendor-tool results may differ.
+### 4.7 Processor Interface (`gsl_mm`)
 
-| Block          | LUTs       | FFs       | M10K                 | 18×18 multipliers       |
-| -------------- | ---------- | --------- | -------------------- | ----------------------- |
-| `replay_src`   | 292        | 106       | 7                    | 0                       |
-| `fe_cond`      | 2,174      | 638       | 4                    | 4                       |
-| `mb_decim`     | 1,056      | 325       | 3                    | 2                       |
-| `sw_det`       | 3,048      | 1,596     | 0                    | 8                       |
-| `mb_det`       | 2,546      | 1,463     | 1                    | 6                       |
-| `evt_sched`    | 5,142      | 2,029     | 0                    | 0                       |
-| `gcc_engine`   | 5,590      | 2,390     | 46                   | 12                      |
-| `cap_ring` × 2 | —          | —         | 72                   | 0                       |
-| **Total**      | **19,848** | **8,547** | **133 / 553 (24 %)** | **32 (≈ 16 / 112 DSP)** |
+`gsl_core` has no bus and no notion of which processor sits above it. `gsl_mm` adds one Avalon-MM slave for the registers and mailbox (64 KB window, fixed read latency 2), one pipelined Avalon-MM read master for replay, and one level interrupt. The registers cover control and status, health counters, the 31 configuration values (front-end gains, offsets and delay trims, mode, windows, lags, tapers and bands), the replay recording address and length, and processor-submitted jobs.
 
-The LUT count corresponds to roughly 10–13k ALMs, 25–32 % of the device. Area optimization reduced LUTs by 42 % and multipliers by 52 %. It moved delay lines and filter histories into block RAM, shared multipliers, serialized the decimator and halved the job queue to four entries, whose occupancy never exceeded one even at 900 rpm. The optimized design produced byte-identical logs on every scenario. Each block needs at least about 64 clocks per sample; real time provides 1000.
+The mailbox `gsl_mbox` serializes everything the processor needs into an 8192-word ring of 32-bit words. There are five message types:
 
-### 4.9 Processor Stage (Milestone C, Planned)
+- **EV** (16 words): one Stage-1 event with its timestamp, class, features, shockwave onset and blast peak and onset.
+- **TL** (5 words): a shockwave echo-tail end.
+- **JOB** (2 words): a job was dispatched.
+- **LATE** (2 words): a job was dropped.
+- **RES** ($19 + 6(2(L+E)+1)$ words, 1585 for a shockwave job and 493 for a blast job): peak lags, peak values and sidelobes of the six pairs, exponents and shifts, and the lag windows.
 
-The processor receives one interrupt per completed job with the coarse lags, peak and sidelobe values and the lag windows. Its per-event tasks are sub-sample refinement, peak-to-sidelobe and closure tests for rejecting outlier pairs, least-squares directions $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$, association of shockwave and blast events, range by the vector form of Section 2.4 with a drag-aware solver, Mach number and caliber, and reporting. The estimated budget is about 67 ms per event, dominated by a 50 ms allowance for reporting and display.
+The replay DMA `gsl_replay_dma` streams a recording from SDRAM into the replay FIFO at exactly the live frame rate, optionally looping. This lets the whole chain run on a board from recordings before the ADC exists.
+
+The Platform Designer system contains a Nios V/g processor [31] (RISC-V with a single-precision FPU), 128 KB of on-chip RAM, a JTAG UART, the 64 MB SDRAM controller and `gsl_mm`. The same component can instead sit on the HPS lightweight bridge with replay from HPS memory, with no RTL change.
+
+### 4.8 Processor Stage (Milestone C, Planned)
+
+The processor's per-event tasks are those of Section 3 that do not touch samples:
+
+- shot assembly from EV and TL messages, with the pairing and burst rules of Section 3.2;
+- sub-sample refinement of the lag windows, and closure and peak-to-sidelobe tests, with blast retries submitted as processor jobs;
+- least-squares directions $\hat{\mathbf{s}}$ and $\hat{\mathbf{n}}$;
+- the drag-aware range and calibre fit with the fused bearing;
+- reporting.
+
+The fit is the costly part. A single-precision re-implementation on a 40 × 30 grid matched the double-precision code within 0.21 % in range and 0.08° in bearing on 49 shots, with the same calibre category on all of them. With the FPU latencies of the Nios V/g, it is estimated at 0.17–0.45 s per shot at 100 MHz, inside the 1.52 s blast deadline.
 
 **Table 7.** Differences between the reference detector and the FPGA path.
 
-| Function              | Reference detector       | FPGA / processor path                                  | Reason                                         |
-| --------------------- | ------------------------ | ------------------------------------------------------ | ---------------------------------------------- |
-| Operation             | One recording, one shot  | Continuous stream, bursts                              | Real-time requirement                          |
-| SW acceptance         | Amplitude threshold      | Threshold + N-wave symmetry, duration, margin          | Amplitude alone fires on blasts                |
-| Noise floor           | First 5 ms               | 512-sample clean blocks with minimum                   | Threshold collapses when noise < 1 LSB         |
-| MB arming             | Settle once              | Latched; held during SW qualification                  | Missed blast in burst; SW energy re-triggering |
-| Overlapping events    | Not handled              | Masks in both directions                               | Burst fire, short range                        |
-| PHAT band             | All bins                 | SW 0.98–25 kHz, MB 98 Hz–2 kHz                         | Blast TDOA error (Section 7.1)                 |
-| Sub-sample refinement | 16 × zero-padded IFFT    | 32-tap windowed sinc, 1/16 sample                      | Cost                                           |
-| Direction solve       | 3 pairs, square          | 6 pairs, least squares, outlier rejection              | Robustness                                     |
-| Range                 | Scalar form ($M$, $b$)   | Vector form, drag-aware                                | Calibration independence; drag                 |
-| Timestamps            | No internal filter delay | Front-end and decimator delays removed from timestamps | $\Delta t$ accuracy                            |
+| Function              | Reference detector              | FPGA / processor path                                     | Reason                                    |
+| --------------------- | ------------------------------- | --------------------------------------------------------- | ----------------------------------------- |
+| Operation             | One recording, offline          | Continuous stream, bursts                                 | Real-time requirement                     |
+| Filters               | Zero-phase (forward-backward)   | Causal, delays removed from ring indices and timestamps   | Streaming                                 |
+| Noise floor           | Whole-record statistics         | Streaming decimated trackers                              | Streaming                                 |
+| Stage-1 rate          | Recording rate                  | 50 kHz behind a half-band decimator                       | Halves ring memory (134 M10K)             |
+| Event history         | Whole recording                 | 164 ms rings, 80 ms slack                                 | Memory                                    |
+| Correlation weighting | $\lvert H\rvert^2$ of the zero-phase band-pass, on the band-passed recording | Same weight applied to the tapered window in the frequency domain | One FFT size, no per-band filters |
+| Sub-sample refinement | 16 × interpolated correlation   | Windowed sinc, 1/16 sample, on the returned lag window    | Cost                                      |
+| Range fit             | Double precision, fine grid     | Single precision, 40 × 30 grid (planned)                  | Soft-processor FPU                        |
+| Timestamps            | Sample index of the recording   | 64-bit sample counter, front-end and decimator delays removed | $\Delta t$ accuracy                   |
 
 ---
 
@@ -463,9 +493,7 @@ The processor receives one interrupt per completed job with the coarse lags, pea
 
 ### 5.1 Performance Targets
 
-The targets are taken from the published PILAR performance table [4]: ±2° azimuth, ±5° elevation, and range within ±10 % up to 200 m, ±20 % up to 600 m and ±30 % up to 1200 m. That table was obtained with **two** arrays, whereas this design uses one, so it is an ambitious reference rather than a like-for-like specification. Burst capability is set at 900 rpm (one shot per 66.7 ms).
-
-> **TODO:** confirm the latency and burst-rate targets against a current datasheet or user requirement.
+The published PILAR performance table [4] gives ±2° azimuth, ±5° elevation, and range within ±10 % up to 200 m, ±20 % up to 600 m and ±30 % up to 1200 m. That table was obtained with **two** arrays, whereas this design uses one, so it is an ambitious reference rather than a like-for-like specification. The project's own design target, used in its array-geometry study, is 2° in azimuth, 2° in elevation and 10 % in range up to 1000 m. Burst capability is set at 600 rounds per minute (one shot per 100 ms), and every shot must be reported within about 1.55 s of its shockwave (Section 3.2).
 
 ### 5.2 Direction Sensitivity
 
@@ -491,7 +519,7 @@ A per-pair budget of 10 µs (95 %) gives about 0.9° of azimuth. Combined with 1
 
 | Contributor                               | Allocation | Requirement                       |
 | ----------------------------------------- | ---------- | --------------------------------- |
-| GCC-PHAT estimator (noise, reverberation) | 6 µs       | 100 kHz, sub-sample refinement    |
+| TDOA estimator (noise, echoes)            | 6 µs       | 100 kHz, sub-sample refinement    |
 | Front-end phase mismatch between channels | 3 µs       | see below                         |
 | Microphone position tolerance             | 3 µs       | ±1 mm per capsule (1 mm ≈ 2.9 µs) |
 | Fixed-point FFT and PHAT                  | 1 µs       | bit-true comparison               |
@@ -504,7 +532,7 @@ A per-pair budget of 10 µs (95 %) gives about 0.9° of azimuth. Combined with 1
 
 **Gain stage.** An op-amp with 1 MHz gain-bandwidth at a gain of 11 adds about 1.8 µs with ±0.5 µs part-to-part spread. A part with at least 10 MHz makes this negligible.
 
-**ADC.** A multiplexed ADC delays channel $i$ by $i$ conversion times. Simulation of the board's on-board 12-bit multiplexed converter gave 2–7 µs of growing skew. It is deterministic, but it must be calibrated to below 0.5 µs. A 16-bit simultaneous-sampling converter such as the AD7606B [25] removes the problem. Dynamic range also favours it: a 50 m blast is about 40 times the level of a 1500 m blast.
+**ADC.** A multiplexed ADC delays channel $i$ by $i$ conversion times. Simulation of the board's on-board 12-bit multiplexed converter gave 2–7 µs of growing skew. It is deterministic, but it must be calibrated to below 0.5 µs. A 16-bit simultaneous-sampling converter such as the AD7606B [25] removes the problem. Dynamic range also favours it: a 50 m blast is about 20 times the level of a 1000 m blast.
 
 The residual capsule and vent response is unknown and is best handled by a one-time per-channel calibration against a common source [11], applied through the `fe_cond` gain and delay trims.
 
@@ -516,177 +544,194 @@ $\Delta t$ enters range directly, $\delta d/d = \delta\Delta t/\Delta t$. The al
 
 ## 6. Evaluation Method
 
-### 6.1 Generator as the World
+### 6.1 Data
 
-The detector is tested with signals from the generator of Paper 1 [17]. Each scenario passes through its three stages: clean physics (Mach-cone N-wave and Friedlander blast with ISO 9613-1 absorption), environmental noise, and microphone and ADC effects. The output is a 4-channel, 16-bit, 100 kHz recording from the same 0.30 m tetrahedron, with a 50 ms lead-in for noise estimation. All scenarios use the generator's `simple` model, a flat noise floor without reverberation; the reason is given in Section 7.6. Unless stated otherwise the bullet is 5.56 NATO at Mach 2.5. Ground truth is used only for scoring (Table 2).
+**Table 10.** Data used in the evaluation.
 
-### 6.2 Scenarios
+| Data | Source | Content | Used for |
+| --- | --- | --- | --- |
+| Generator | Paper 1 [17] | 4 channels, 100 kHz; Whitham N-wave and far-field blast with ISO 9613-1 absorption, ground reflection, exponential drag, outdoor noise layers and discrete echoes | correlation-engine jobs, drag study, design-study arrays |
+| Cipatat (real) | test range, PILAR-V sensor | 4 channels, 51.2 kHz, 24 bit; 17 shots at 88–764 m with surveyed shooter azimuth, elevation, distance and miss distance | reference detector, FPGA equivalence |
+| Cipatat_synth | derived from Cipatat | 38 recordings: three Cipatat shots moved to new shooter and miss distances (60–1000 m), with the recording's own noise | reference detector, FPGA equivalence |
+| Kabealo [28], [29] | public | 40 single-channel UMA-8 recordings at 9–27 m, 229 labelled shots, blast only | blast detection, negative test |
 
-**Table 10.** Milestone B scenario set.
+**Cipatat.** The recordings were made on a military test range with a PILAR-V acoustic sensor at 1.2–1.3 m above ground. They were compiled from at least 12 sensor units between 2014 and 2025, so site, weather and unit differ from shot to shot. Each recording stores its air temperature. The reference values come from the range's own survey.
 
-| Name                | Description                                                           | Noise floor         |
-| ------------------- | --------------------------------------------------------------------- | ------------------- |
-| `r50`               | 50 m (minimum range), miss 10 m                                       | 0.005 Pa            |
-| `s1`                | 200 m, miss 10 m                                                      | 0.005 Pa            |
-| `s2`                | Shooter at (350, 250, 20) m                                           | 0.05 Pa             |
-| `s3`                | 600 m, miss 25 m                                                      | 0.02 Pa             |
-| `L1500_n05/n20/n50` | 1500 m (maximum range), miss 25 m                                     | 0.05 / 0.2 / 0.5 Pa |
-| `d556_1000`         | 5.56 with exponential drag, 1000 m, miss 25 m (subsonic at the array) | 0.05 Pa             |
-| `d762_1000`         | 7.62 with drag, 1000 m, miss 25 m (Mach 1.12 at emission)             | 0.05 Pa             |
-| `d127_1500`         | 12.7 with drag, 1500 m, miss 25 m (Mach 1.44 at emission)             | 0.05 Pa             |
-| `m_tol`             | Microphone positions off by up to 1 mm (generator only)               | 0.05 Pa             |
-| `m_sw`              | Shockwave 1.8 × longer, 0.5 × amplitude                               | 0.05 Pa             |
-| `m_mb`              | Blast 0.4 × duration (sharper)                                        | 0.05 Pa             |
-| `m_hot`             | Air at 40 °C ($c \approx 355$ m/s); detector assumes 343 m/s          | 0.05 Pa             |
-| `burst`             | 8 shots at 900 rpm, `s1` geometry                                     | 0.005 Pa            |
+The **development set** is the ten recordings with calibres up to 12.7 mm. Eight are single shots: two M16 (5.56 mm), three AK-47 (7.62×39), a Dragunov (7.62×54R), an AX338 (8.6×70) and a Steyr (12.7×99) at 300–764 m. One is a five-round MINIMI burst (7.62×51) at 304 m, fired at about 800 rpm. One is a sequence of five AK-47 shots at 88 m with a 4 m miss distance. A tenth cut (rec-steyr-2) ends before the blast and serves as a shockwave-only case. Recordings of larger calibres (14.5 mm to 120 mm, RPG-7) are outside the project limits and are not used.
 
-The four mismatch scenarios (`m_*`, all at 200 m) make the generator's world differ deliberately from the detector's assumptions; the detector configuration is not re-tuned for them. The drag model is $v(s) = v_0 e^{-s/\lambda}$ along the path, with the first-arriving shock found by Fermat's principle at the local Mach angle (Paper 1 and `python/drag_model.md`).
+The Stage-1 thresholds were tuned on this set, so it is a development set, not an independent test.
 
-### 6.3 Verification Levels
+**Cipatat_synth.** Three development shots (rec-m16, rec-ak47, rec-steyr) were moved to new scenes ($D$, $b$). In the `real` method, the recording's own shockwave and blast are rescaled, stretched and re-timed with the generator's ratios. In the `model` method, they are regenerated with levels fitted to the recording. Both methods put the result on a four-channel noise bed cut from the same recording, and each file has its own ground truth.
 
-1. **Block level.** `fft2048` and `xspec_phat` against double-precision references and bit-true Python models: DC, tones, arbitrary complex inputs, inverse round trip, plane-wave N-wave and Friedlander signals, and a dead-microphone case.
-2. **Milestone A.** The complete GCC-PHAT engine on ten jobs: four synthetic and six from generator scenarios `s1`–`s3`, with windows placed at the true onsets and ring addresses that wrap around.
-3. **Milestone B.** The complete chain `gsl_core` playing each scenario continuously, including the detectors, scheduler and masks.
+### 6.2 Verification Levels
 
-At every level the RTL is compared **bit-exact** with a bit-true Python model: the conditioned and decimated streams, every shockwave and blast record, every job, and every engine result including the lag windows. Results were also confirmed identical at 250 and 1000 clocks per sample and between two simulators (Verilator 5.020 and Icarus Verilog 12).
+1. **Block level.** `fft2048`, `xspec`, `s1fe` and `hb_dec2` against double-precision references and bit-true Python models: DC, tones, arbitrary complex inputs, inverse round trip, saturation, plane-wave N-wave and blast signals, and a dead-microphone case.
+2. **Correlation engine.** Synthetic and generator jobs in both modes, with ring addresses that wrap around.
+3. **Core.** `gsl_core` playing recordings continuously, including the classifier, scheduler and engine. The real recordings are resampled to 100 kHz for this.
+4. **System.** `gsl_mm` with the replay DMA and the mailbox read back through the registers.
+5. **Equivalence with the reference.** The hardware's event list, from the bit-true chain, replaces Python's Stage 1, and the shots are compared (`cmp_python50.py`).
+6. **Implementation.** Quartus Prime Lite 24.1 synthesis, fitting and static timing analysis in all four slow and fast corners.
 
-### 6.4 Metrics
+At levels 1–4 the RTL is compared **bit-exact** with a bit-true Python model: the conditioned and decimated streams, every event and tail record, every job, and every engine result including the lag windows. Results were confirmed in two simulators (Verilator 5.020 and Icarus Verilog 12, the latter with four-state logic as in ModelSim).
 
-- **Fixed-point error:** RTL correlation against double-precision GCC-PHAT on the same windows and band, both refined by windowed-sinc interpolation on a 1/256-sample grid.
-- **Onset and delay error:** detected minus true onset; $\Delta t$ error against the budget of Section 5.4.
-- **TDOA error:** worst absolute error over the six pairs, per event.
-- **Bearing error:** azimuth and elevation of the least-squares blast direction, computed with the detector's own geometry and sound speed, against the true shooter direction.
+### 6.3 Metrics
 
-Shockwave direction, range, Mach number and caliber are not yet scored on the hardware path; they belong to the Milestone C processor.
+- **Bearing error:** azimuth and elevation of the reported shooter direction against the survey. Azimuth is clockwise from north. One heading offset (1.1°) is fitted for the PILAR-V sensor and used for all shots.
+- **Range error:** reported range against the surveyed distance, in percent.
+- **Calibre:** category and class against the weapon fired.
+- **Same shots:** the hardware and the reference give the same number of shots, the same classes, and SW and MB times within 2 ms.
+- **TDOA error:** worst absolute error over the six pairs, per event; for the engine, the fixed-point error against a double-precision reference on the same windows.
 
 ---
 
 ## 7. Results
 
-All results in Sections 7.1–7.5 are from simulation. They contain no real-world propagation effects beyond those modelled in Paper 1.
+### 7.1 Reference Detector on Real Recordings
 
-### 7.1 GCC-PHAT Engine (Milestone A)
+**Table 11.** Reference detector on the Cipatat development set (PILAR-V geometry, per-recording temperature).
 
-All ten jobs were bit-exact at every stage. The worst fixed-point TDOA error was 0.195 µs, one step of the 1/256-sample measurement grid at 20 kHz and well inside the 1 µs allocation. On the six generator jobs the worst pair TDOA error was 4.7–7.2 µs for shockwave windows and 3.9–5.6 µs for blast windows, and the blast bearing error was at most 0.25° in azimuth and elevation.
+| Quantity | Result |
+| --- | --- |
+| Rounds found | every round: MINIMI burst 5 of 5, 88 m sequence 5 of 5; single shots all found |
+| Shockwave-only cut (rec-steyr-2) | detected; no range, as expected |
+| Azimuth error against the survey | 2.28° RMS (9 recordings) |
+| Elevation error against the survey | 2.0° RMS (earlier check on 8 shots) |
+| Range error, 8 recordings at 300–764 m | 3.6 % RMS |
+| Range error, 88 m sequence | +11 to +17 % (all 5 shots) |
+| Calibre category (Stage 3 / Stage 4) | 9 of 9 / 9 of 9 |
+| Calibre class (Stage 3 / Stage 4) | 9 of 9 / 8 of 9 |
+| Burst azimuth (MINIMI, 5 rounds) | −0.5° to −2.3° |
 
-**Band masks matter on the blast path.** A synthetic Friedlander job processed over all frequency bins had a TDOA error of up to 23.8 µs and a 1.37° elevation error, against at most 5.6 µs for the band-limited realistic blast jobs. On the same windows, the reference detector's unmasked GCC-PHAT was up to 22.6 µs off on blast pairs where the band-limited FPGA path was within 4 µs.
+Onset-guided shockwave timing, the two-band blast TDOA and the fused bearing (Section 3.3, 3.4) reduced the azimuth error from 2.88° to 2.28° RMS and the range error from 3.9 % to 3.6 %. They reduced the 88 m error from +20.9 % to +12.6 %.
 
-**Peak-to-sidelobe ratio needs per-event thresholds.** At 20 kHz the blast correlation peak is several samples wide, so its peak-to-sidelobe ratio (sidelobe excluding ±2 samples) was only 1.7–2.1, against 2.7–5.4 for shockwave jobs and 50–90 for integer-delay noise. A single threshold cannot serve both event types.
+The 88 m sequence is the hardest case. Its shockwave direction is biased: the top microphone leads by 70–160 µs, giving an elevation of 2–4° instead of 0°. At 88 m each degree of shockwave angle moves the range by about 3 m. Its measured SW-to-MB delay is also 7 ms longer than the survey geometry gives, so the survey itself may be off.
 
-### 7.2 Continuous Detection (Milestone B)
+**Range method.** In an earlier check on eight development shots, the constant-speed equation of Section 2.4 with the measured directions and delay overestimated range by 30 % on average (34 % RMS, worst 50 % for 12.7 mm at 764 m). The drag-aware model with the surveyed miss distance gave 6.4 % RMS, or 3.7 % with each recording's own temperature and the doubtful Dragunov reference corrected. The ballistic library reproduces the measured SW-to-MB delays at the surveyed geometry within ±1 % for 5.56 mm, −3.5 to −7 % for 7.62×39 and −5 % for 12.7 mm.
 
-**Table 11.** Milestone B results. The $\Delta t$ budget is $\max(500\ \text{µs},\ 0.5\,\%\ \text{of}\ \Delta t)$.
+**Calibre.** The variant (7.62×51 against 7.62×54R) swaps on two recordings, as expected for two nearly identical bullets. The category from the shockwave alone, which the early report uses, was right on only 7 of 10 recordings. It is therefore a hint and is not used to shorten the blast deadline.
 
-| Scenario               | Events SW / MB | Bit-exact | $\Delta t$ error / budget (µs) | Worst TDOA error SW / MB (µs) | MB bearing error az / el |
-| ---------------------- | -------------- | --------- | ------------------------------ | ----------------------------- | ------------------------ |
-| `r50` 50 m             | 1 / 1          | ✓         | 16 / 500                       | 4.7 / 12.4                    | 0.00° / 0.00°            |
-| `s1` 200 m             | 1 / 1          | ✓         | 142 / 1,618                    | 4.1 / 7.4                     | −0.19° / −0.33°          |
-| `s2` (350, 250, 20) m  | 1 / 1          | ✓         | 357 / 3,599                    | 4.6 / 5.7                     | −0.30° / −0.22°          |
-| `s3` 600 m             | 1 / 1          | ✓         | 400 / 4,919                    | 5.3 / 5.0                     | −0.19° / +0.25°          |
-| `L1500_n05`            | 1 / 1          | ✓         | 767 / 12,781                   | 5.7 / 4.5                     | −0.11° / +0.25°          |
-| `L1500_n20`            | 1 / 1          | ✓         | 717 / 12,781                   | 6.4 / 12.2                    | −0.28° / +0.75°          |
-| `L1500_n50`            | 1 / 1          | ✓         | 747 / 12,781                   | 7.0 / **101.5**               | +0.41° / **+2.00°**      |
-| `burst` 8 shots        | 8 / 8          | ✓         | 182 / 1,618                    | 4.7 / 7.4                     | ≤ 0.19° / ≤ 0.33°        |
-| `d556_1000` (subsonic) | 0 / 1          | ✓         | —                              | — / 10.2                      | +0.14° / −0.58°          |
-| `d762_1000`            | 1 / 1          | ✓         | 521 / 5,237                    | 2.4 / 7.0                     | +0.02° / +0.25°          |
-| `d127_1500`            | 1 / 1          | ✓         | 774 / 10,048                   | 6.2 / 11.5                    | +0.60° / +0.50°          |
-| `m_tol`                | 1 / 1          | ✓         | 145 / 1,618                    | 5.0 / 7.8                     | −0.22° / +0.50°          |
-| `m_sw`                 | 1 / 1          | ✓         | 142 / 1,618                    | 3.3 / 7.3                     | −0.16° / −0.17°          |
-| `m_mb`                 | 1 / 1          | ✓         | 142 / 1,618                    | 4.7 / 5.6                     | −0.08° / −0.17°          |
-| `m_hot`                | 1 / 1          | ✓         | 159 / 1,566                    | 4.7 / 8.9                     | −0.18° / −0.17°          |
+### 7.2 Synthetic Distances
 
-Every scenario produced exactly one shockwave and one blast event per shot (blast only for the subsonic shot), with no late jobs, overflows or underflows. Every block was bit-exact. Worst per-pair TDOA errors were 2.4–7.0 µs for the shockwave and 4.5–12.4 µs for the blast, apart from one outlier. Blast bearing errors were at most 0.60° in azimuth and 0.75° in elevation in all but one case.
+**Table 12.** Reference detector on Cipatat_synth (all 38 files located).
 
-**Edge of the envelope.** At 1500 m with 0.5 Pa noise (13 dB blast SNR), one of the six blast pairs was 101.5 µs off. The least-squares fit still held the bearing to +0.41° / +2.00°, inside the ±2° / ±5° targets, but this is the case the processor's closure test is meant to catch.
+|  | rec-m16 `real` | rec-ak47 `real` | rec-steyr `real` | `model`, all three shots |
+| --- | --- | --- | --- | --- |
+| Located | 6 / 6 | 6 / 6 | 7 / 7 | 19 / 19 |
+| Azimuth error | +0.4 to +1.6° | −0.5 to −3.2° | −1.1 to +0.8°; −8.9° at 1000 m | within ±0.5° |
+| Range error | −0.7 to −3.8 % | −1.6 to +1.9 % | −1.9 to −4.5 %; −7.6 % at 300 m / 40 m | within ±1.2 % |
+| Calibre category | small 6/6 | medium 6/6 | big 5/7 | 19/19 |
 
-**Mismatch.** With microphone positions off by up to 1 mm, the elevation error rose to +0.5°, consistent with the 3 µs allocation for position tolerance. Shockwave and blast shapes that differ from the generator defaults did not degrade detection. With the air at 40 °C and the detector assuming 343 m/s, bearing was unaffected (−0.18° / −0.17°), as Section 2.3 predicts.
+The weak spots are all in the 12.7 mm `real` files. That recording has a very strong, long terrain echo, still 20 dB above the noise 1.3 s after the shockwave. At 1000 m, the 0.5 Pa blast sits in that coda and its direction is bent by 8.9°.
 
-### 7.3 Burst Fire and Masks
+Three Stage-1 rules of Section 3.2 came from these files and the 88 m sequence: the local-prominence test inside the echo tail, the blast-spectrum test for shockwave-like events, and the 75° pairing angle. The real recordings did not change at Stage 1 when they were added.
 
-In the 8-shot 900 rpm burst at 200 m, all 8 shockwaves and all 8 blasts were detected. The engine was busy about 2.0 % of the time (two 0.65 ms jobs per 66.7 ms), and the job queue never held more than one entry. Without masks, the shockwave of a later shot inside an earlier blast window produced a 10° bearing error. With masks (five applied during the burst), bearing errors were at most 0.19° / 0.33°. In a separate 15 m case, masking the blast inside the shockwave window reduced the shockwave TDOA error from 459 µs to 4.1 µs.
+### 7.3 Hardware Against the Reference
 
-### 7.4 Range Envelope and Bullet Deceleration
+**Table 13.** FPGA chain against its bit-true model and against the Python detector.
 
-**Table 12.** Measured blast onset bias versus range. Shockwave onsets were within −50 … 0 µs.
+| Check | Result |
+| --- | --- |
+| RTL against bit-true model, core (4 Cipatat recordings at 100 kHz) | bit-exact: streams, events, tails, jobs, results, lag windows; no late job, overflow or late candidate |
+| RTL against bit-true model, system (`gsl_mm`) | mailbox contents identical to the core level |
+| RTL against bit-true model, synthetic (12 rec-m16 files, Stage 1 at 100 kHz) | 12 / 12 bit-exact |
+| Same shots as Python, Cipatat | 8 / 9 |
+| Same shots as Python, Cipatat_synth | 36 / 38 (34 / 38 with Stage 1 at 100 kHz) |
+| TDOA against Python on the same windows | SW ≤ 4.4 µs; MB 300–3000 Hz ≤ 6.3 µs (one case 28 µs); MB 150–1000 Hz ≤ 37.5 µs |
 
-| Range              | 50 m     | 100 m    | 200 m    | ≈ 430 m  | 600 m    | 800 m    | 1000 m   | 1200 m   | 1500 m   |
-| ------------------ | -------- | -------- | -------- | -------- | -------- | -------- | -------- | -------- | -------- |
-| MB onset error     | −0.03 ms | −0.08 ms | +0.09 ms | +0.31 ms | +0.39 ms | +0.49 ms | +0.53 ms | +0.65 ms | +0.75 ms |
-| As % of $\Delta t$ | 0.05 %   | 0.05 %   | 0.03 %   | 0.04 %   | 0.04 %   | 0.04 %   | 0.03 %   | 0.03 %   | 0.03 %   |
+None of the differences in shot detection is a hardware fault:
 
-Weaker, smoother blasts are detected progressively later, but the bias stays at or below 0.05 % of $\Delta t$. Timing is therefore a minor term in range error.
+- **MINIMI burst:** on the 100 kHz resampled signal, the hardware events find all five blasts and Python's own Stage 1 finds three.
+- **rec-m16 at 60 m / 10 m:** three Python candidates share one onset. The pairing takes the first and weakest of them, which loses to a blast echo; the hardware does not produce that weak event.
+- **rec-steyr at 300 m / 40 m:** the hardware pairs it differently, and does so with Stage 1 at both rates.
 
-**Lower range limit.** Below about 20 m the blast falls inside the 10 ms blanking interval. 25 m passes with the default settings; 15 m passes with 3 ms blanking and 2 ms settling. Because the generator is free-field, whether short blanking survives ground reflections is untested, and ranges below 50 m are out of scope.
+The larger blast differences in the 150–1000 Hz band arise because the hardware applies the band weight to the tapered window, while Python band-passes the whole recording. Closure residuals were the same or smaller on the hardware side.
 
-**Subsonic arrivals.** With drag, 5.56 is subsonic at the array beyond about 900 m and 7.62 beyond about 1000 m, so there is no shockwave. The FPGA handles this as a blast-only event (scenario `d556_1000`, bearing within 0.6°). Range then needs another source.
+### 7.4 Implementation
 
-**Deceleration dominates range error.** Table 13 applies the constant-speed formula of Section 2.4 with **perfect** inputs (true $\Delta t$, true $\hat{\mathbf{m}}$, true $\hat{\mathbf{s}}$) to generator shots with the exponential drag model.
+**Table 14.** Quartus Prime Lite 24.1 results. All builds use virtual pins for the detector ports. Fmax = 1 / (clock period − worst setup slack) over all corners.
 
-**Table 13.** Range error of the constant-speed formula under bullet drag, perfect inputs.
+| Build | Board, clock | ALMs | M10K (of 553) | DSP | Worst setup slack | Fmax |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gsl_mm`, Stage 1 at 50 kHz | DE10-Standard, 100 MHz | 21,979 (52 %) | 374 | 25 | +0.372 ns; hold +0.094 ns | ≈ 104 MHz |
+| `gsl_core`, Stage 1 at 50 kHz | DE10-Nano, 80 MHz | 21,849 | 335 | 25 | +0.55 ns | ≈ 84 MHz |
+| `gsl_mm`, Stage 1 at 100 kHz | DE10-Standard, 100 MHz | 21,585 | 508 | 24 | +0.327 ns | ≈ 103 MHz |
+| `gsl_core`, Stage 1 at 100 kHz | DE10-Nano, 100 MHz | 21,365 | 469 | 24 | −1.507 ns (fails) | 87 MHz |
 
-| Caliber              | 200 m | 400 m | 600 m | 800 m  | 1000 m | 1500 m |
-| -------------------- | ----- | ----- | ----- | ------ | ------ | ------ |
-| Constant speed (any) | 0.0 % | 0.0 % | 0.0 % | 0.0 %  | 0.0 %  | 0.0 %  |
-| 5.56 with drag       | +8 %  | +21 % | +48 % | +118 % | no SW  | no SW  |
-| 7.62 with drag       | +8 %  | +19 % | +41 % | +91 %  | +270 % | no SW  |
-| 12.7 with drag       | +3 %  | +7 %  | +11 % | +16 %  | +24 %  | +57 %  |
+Memory, not logic, is the scarce resource. In the current build, the two capture rings take 108 M10K and the Stage-1 rings 144 M10K, two thirds of the 374 used. The FFT buffers take 40 and the mailbox 38. Moving Stage 1 to 50 kHz freed 134 M10K, leaving 179 free. That covers the Nios V's 128 KB on-chip RAM with about 50 blocks to spare.
 
-Against the targets of ±20 % up to 600 m and ±30 % up to 1200 m, the constant-speed formula fails for 5.56 and 7.62 beyond about 400 m regardless of measurement accuracy. The exact percentages depend on the drag model, which is an approximate fit [26]; the conclusion that a drag-aware solver is needed does not.
+Timing closure took ten steps, from 16.9 MHz in the first build to about 104 MHz. They registered every M10K output (steps 1–3), moved wide state arrays into MLAB (steps 4–5) and split single long cycles in `s1_feat`, `s1_cand` and `fe_cond` (steps 6–10). Every step stayed bit-exact against the models. The DE10-Nano's slower I7 speed grade misses 100 MHz but meets 80 MHz, more than twice the 36 MHz the design needs.
 
-### 7.5 Latency
+### 7.5 Correlation Engine on Generator Jobs
 
-**Table 14.** End-to-end timeline from shockwave arrival. FPGA entries are measured in simulation; processor entries are estimates.
+The first engine version ran in PHAT mode with band masks of 0.98–25 kHz for the shockwave and 98 Hz–2 kHz for the blast. It was bit-exact on ten jobs (four synthetic, six from generator scenarios at 200–600 m). The worst fixed-point TDOA error was 0.195 µs, one step of the 1/256-sample measurement grid at 20 kHz. On the generator jobs the worst pair TDOA error was 4.7–7.2 µs for shockwave windows and 3.9–5.6 µs for blast windows, and the blast bearing error was at most 0.25°. A blast job processed over all frequency bins was up to 23.8 µs off, so band limitation matters on the blast path. Peak-to-sidelobe ratios were 1.7–2.1 for blast jobs and 2.7–5.4 for shockwave jobs, so one threshold cannot serve both event types.
 
-| Event                                                | 200 m ($\Delta t \approx$ 324 ms) | 1500 m ($\Delta t \approx$ 2.56 s) |
-| ---------------------------------------------------- | --------------------------------- | ---------------------------------- |
-| Shockwave candidate                                  | 0                                 | 0                                  |
-| Shockwave confirmed                                  | 1 ms                              | 1 ms                               |
-| Shockwave window closed                              | 15 ms                             | 15 ms                              |
-| Shockwave TDOAs (FPGA)                               | 15.7 ms                           | 15.7 ms                            |
-| Early alert: shot and shockwave direction (estimate) | ≈ 85 ms                           | ≈ 85 ms                            |
-| Blast arrives                                        | 324 ms                            | 2.56 s                             |
-| Blast window closed                                  | 404 ms                            | 2.64 s                             |
-| Blast TDOAs (FPGA)                                   | 404.7 ms                          | 2.64 s                             |
-| Final alert: bearing and range (estimate)            | ≈ 475 ms                          | ≈ 2.71 s                           |
+In XCORR mode the engine was bit-exact on nine synthetic jobs: shockwave and blast, each band, taper on and off, ring wrap, quiet input, a dead channel, and PHAT. TDOAs from its lag windows matched `xcorr_tdoa` on the same windows within 0.36 µs for the shockwave, and within one 1/16-sample step (3.1 µs) at 20 kHz for the blast.
 
-The FPGA adds 0.65 ms per window. Latency is set by acoustic propagation, the window lengths and the processor.
+### 7.6 Range and Bullet Deceleration
 
-### 7.6 Findings on the Reference Detector
+**Supersonic limit.** Under the project's Mach-1.1 rule, a calibre gives no shockwave beyond the distance where the bullet slows to Mach 1.1. At 15 °C this distance is about 710 m for 5.56 mm, 460 m for 7.62×39, 780 m for 7.62×51 and 7.62×54R, and beyond the 1000 m limit for 8.6×70 and 12.7 mm. Within the project range, 5.56 and 7.62 mm shots beyond these distances are blast-only and are not reported.
 
-**Noise-floor collapse.** The generator's ADC noise in the Milestone B recordings is below one LSB, so the reference detector's measured noise RMS is close to zero and its thresholds collapse. It then reported shockwave onsets 3–8 ms early and blast onsets up to 322 ms early. The hardware avoids this with `noise_min`; the reference detector needs the same floor.
+**Deceleration dominates range error.** Table 15 applies the constant-speed formula of Section 2.4 with **perfect** inputs (true $\Delta t$, true $\hat{\mathbf{m}}$, true $\hat{\mathbf{s}}$) to generator shots with the exponential drag model.
 
-**Reverberation.** With the generator's `realistic` noise model, GCC-PHAT returned lags close to zero for every pair even with perfect windows, and Stage 1 reported a 5 ms spread of shockwave onsets. Inspection showed that this model applies an independent diffuse tail at each microphone, starting at the first sample and about 40 dB stronger than the direct sound. Every channel then carries a different random waveform, and no TDOA method can work. Open-field gunfire is dominated by the direct path, so this is a limitation of the noise model, not evidence against the detector. In development tests on that model, deconvolution with an impulse response estimated from a calibration sweep recovered TDOA errors below 5 µs in a case that failed with errors above 466 µs without it; blind weighted-prediction-error dereverberation [27] did not help, because one brief impulsive event provides too little reverberant excitation.
+**Table 15.** Range error of the constant-speed formula under bullet drag, perfect inputs (first hand-fitted drag values).
 
-**N-wave duration estimate.** In the worked example of Fig. 1, the reference detector's duration estimate (twice the time from the leading peak to the first zero crossing) gave 0.20, 0.34 and 0.32 ms for 5.56, 7.62 and 12.7 NATO, against model durations of 0.21, 0.27 and 0.38 ms, and so ranked 7.62 above 12.7. The time between the positive and negative extremes, which `sw_det` already extracts, gave 0.16, 0.23 and 0.33 ms: correctly ordered, and consistently about 0.05 ms shorter than the model because absorption rounds the fronts. Method B should use the peak-to-peak feature.
+| Caliber              | 200 m | 400 m | 600 m | 800 m  | 1000 m |
+| -------------------- | ----- | ----- | ----- | ------ | ------ |
+| Constant speed (any) | 0.0 % | 0.0 % | 0.0 % | 0.0 %  | 0.0 %  |
+| 5.56 with drag       | +8 %  | +21 % | +48 % | +118 % | no SW  |
+| 7.62 with drag       | +8 %  | +19 % | +41 % | +91 %  | +270 % |
+| 12.7 with drag       | +3 %  | +7 %  | +11 % | +16 %  | +24 %  |
 
-**Subsonic shots.** For the 9 mm shot of Fig. 1(e), which has no shockwave, Stage 1 accepted the muzzle blast as a shockwave and reported no blast. The FPGA's N-wave qualification (Section 4.4) rejects it, because its symmetry ratio is 0.19 against the 0.5 limit. The reference detector needs the same test.
+Against a 10 % range target, the constant-speed formula fails for 5.56 and 7.62 mm somewhere between 200 and 400 m regardless of measurement accuracy. The real recordings show the same: 34 % RMS for the constant-speed formula against 3.6 % for the drag-aware fit (Section 7.1). The exact percentages depend on the drag model [26]; the conclusion that a drag-aware solver is needed does not. In the generator, the drag-aware fit located 7.62×39 at 350 m, 5.56 mm at 600 m and 12.7 mm at 800 m within 1 % in range and 0.3° in bearing.
 
-**Amplitude calibration.** In the same example, Stage 3 derived a miss distance of 0.10 m from the shockwave amplitude, against 16 m true, because the recording's normalization does not match the assumed 175 Pa full scale. Its scalar range, 139.2 m, was nevertheless close to the vector-form result. With $b \to 0$ and $M = M_A = 1/(\hat{\mathbf{s}}\cdot\hat{\mathbf{m}})$, the scalar equation reduces exactly to $d = c\,\Delta t/(1 - \hat{\mathbf{m}}\cdot\hat{\mathbf{s}})$, so the two assumptions cancel. The agreement is a property of the equations, not evidence that the calibration is right; Methods B and C inherit the error in full.
+### 7.7 Latency
 
-> **TODO:** add a direct-to-reverberant ratio and an initial time gap to the generator's reverberation model, then repeat the deconvolution experiment and report it properly or remove it.
+**Table 16.** End-to-end timeline from shockwave arrival, at the delays of two Cipatat shots. FPGA entries follow from the design (the classifier evaluates a candidate once 48 ms of data after it are in the rings); processor entries are estimates.
 
-### 7.7 Real Recordings
+| Event | 5.56 mm, 306 m ($\Delta t$ = 0.45 s) | 12.7 mm, 764 m ($\Delta t$ = 1.10 s) |
+| --- | --- | --- |
+| Shockwave arrives | 0 | 0 |
+| Shockwave event record (FPGA) | ≈ 50 ms | ≈ 50 ms |
+| Shockwave TDOAs (FPGA) | ≈ 51 ms | ≈ 51 ms |
+| Early report: shot, shockwave direction, calibre hint | ≈ 60 ms | ≈ 60 ms |
+| Blast arrives | 0.45 s | 1.10 s |
+| Blast event record and TDOAs, two bands (FPGA) | ≈ 0.50 s | ≈ 1.15 s |
+| Final report: bearing, range, calibre (Nios V, 0.17–0.45 s fit) | ≈ 0.67–0.95 s | ≈ 1.32–1.60 s |
 
-> **All entries below are to be filled from real recordings.** No value in this section has been measured yet.
+A shockwave-only shot is reported at the 1.52 s deadline plus the fit time. Latency is set by acoustic propagation, the classifier's look-ahead and the range fit; the correlation engine adds 0.7 ms per job.
 
-Two public datasets are available in the repository: the Gunshot/Gunfire Audio Dataset [28], [29] (Glock, Ruger Mini-14, Ruger AR-556, Smith & Wesson .38, Remington 12-gauge; seven channels each) and the Cadre Forensics M16 recordings [30]. Neither was recorded with a 0.30 m tetrahedron, so they can test onset detection, the N-wave qualification thresholds and the classification features, but not direction or range. In the Gunshot/Gunfire recordings, channel 1 shows a consistent polarity inversion across weapons, which the repository's channel check (`util_get_accoustic_param.py --check-channels`) detects. Direction and range require recordings from the project's own array (Milestone D).
+### 7.8 Findings on the Reference Detector
 
-**Table 15.** Detection on public recordings.
+**Common-mode noise defeats PHAT.** On the Cipatat recordings the background noise is largely common to all channels, and PHAT's whitening locked onto it at zero lag. Band-limited cross-correlation gave delays that agree with per-channel onsets within 20–50 µs. This is why `xcorr` is the default and why the hardware has an XCORR mode.
 
-| Dataset / weapon     | Recordings | SW detected | SW false (blast accepted as SW) | MB detected | N-wave symmetry (median) | Blast symmetry (median) |
-| -------------------- | ---------- | ----------- | ------------------------------- | ----------- | ------------------------ | ----------------------- |
-| Ruger Mini-14 (.223) | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       | `[ ]`                    | `[ ]`                   |
-| Ruger AR-556 (.223)  | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       | `[ ]`                    | `[ ]`                   |
-| Glock (9 mm)         | `[ ]`      | —           | `[ ]`                           | `[ ]`       | —                        | `[ ]`                   |
-| Cadre M16            | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       | `[ ]`                    | `[ ]`                   |
+**Zero-phase filters move onsets early.** A zero-phase band-pass rings before the event, which placed blast onsets about 20 ms early on clean signals. Causal envelopes are about 1 ms late instead, and the hardware is causal by construction.
 
-**Table 16.** Localization with the project array (Milestone D).
+**Ground reflection.** With the array 1.2–2 m above ground, the reflected shock arrives 0.8–1.7 ms after the direct one, inside a correlation window. Onset-guided timing (Section 3.3) keeps the TDOA on the direct wave. On Cipatat the reflected-to-direct shockwave ratio was about 0.27.
+
+**N-wave duration.** Whitham's duration law matched the Cipatat N-waves within about 7 % once $T_N$ was measured between the two steepest rises. The PILAR-V sensor adds about 35 µs, which is subtracted. The earlier half-period estimate was 20–40 % short. A rise-time measurement that took the largest excursion near the event also measured the N-wave's linear ramp when the rear shock was the larger one; it now uses the leading excursion.
+
+**Amplitude calibration.** The absolute calibration of the PILAR-V recordings is unknown. The detector uses an estimated 1520 Pa at full scale, from fitting the recordings. Range and bearing do not depend on it, but the peak term of the calibre fit does.
+
+> **TODO:** regenerate the worked example of Fig. 1 with the current pipeline; its decoded values (panel f) come from the earlier threshold detector and GCC-PHAT.
+
+### 7.9 Public Datasets and Field Trial
+
+Kabealo's recordings are single-channel and contain blasts only, so they test blast classification and, under the supersonic-only rule, should produce no shot. With shot assembly, 218 of the 229 labelled shots were found, plus 160 extra events, of which 106 were flagged as echo risks. 227 of the 229 blasts were classified as blasts rather than shockwaves.
+
+**Table 17.** Detection on other public recordings.
+
+| Dataset / weapon     | Recordings | SW detected | SW false (blast accepted as SW) | MB detected |
+| -------------------- | ---------- | ----------- | ------------------------------- | ----------- |
+| Cadre M16 [30]       | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       |
+| C3GD                 | `[ ]`      | `[ ]`       | `[ ]`                           | `[ ]`       |
+
+**Table 18.** Localization with the project array (Milestone D).
 
 | Range   | Shots | Azimuth error 95 % | Elevation error 95 % | Range error | Notes |
 | ------- | ----- | ------------------ | -------------------- | ----------- | ----- |
 | `[ ]` m | `[ ]` | `[ ]`              | `[ ]`                | `[ ]`       | `[ ]` |
 
-> **TODO:** describe the array survey, synchronization, environmental logging, and ground-truth method for the field trial, as required by Paper 1's Section 4.1.
+> **TODO:** describe the array survey, synchronization, environmental logging and ground-truth method for the field trial, as required by Paper 1's Section 4.1.
 
 ---
 
@@ -694,23 +739,23 @@ Two public datasets are available in the repository: the Gunshot/Gunfire Audio D
 
 ### 8.1 What Depends on Timing and What Depends on Calibration
 
-The results separate cleanly into two groups. Quantities derived from TDOAs alone, namely the blast bearing and the shockwave direction, were insensitive to the assumed sound speed (`m_hot`) and to waveform shapes that differ from the model (`m_sw`, `m_mb`). Their error tracked the per-pair timing error as Table 8 predicts. Quantities derived from amplitudes, namely the miss distance from $\Delta P$, Method B's Mach number and the caliber, depend on the detector's assumed absolute calibration of its own microphone chain. Under the separation rule that assumption is independent of the generator's, so amplitude-based estimates are biased whenever the two differ, even with perfect timing.
+The results separate into two groups. Quantities derived from TDOAs alone, namely the blast bearing and the shockwave direction, do not depend on the absolute calibration of the microphone chain. In the generator tests they were also insensitive to the assumed sound speed (air at 40 °C with the detector assuming 343 m/s) and to waveform shapes that differ from the model. Their error tracked the per-pair timing error as Table 8 predicts. Quantities derived from amplitudes, namely the miss distance from $\Delta P$, Method B and the peak term of the calibre fit, depend on the detector's assumed calibration. On the PILAR-V recordings that calibration is itself an estimate.
 
-The vector range equation removes calibration from range. It does not make the Mach number observable. With one array, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ and $\Delta t$ fix $d$, and $d\,\hat{\mathbf{m}} = x\hat{\mathbf{t}} + y\hat{\mathbf{s}}$ confines $\hat{\mathbf{t}}$ to the plane of $\hat{\mathbf{m}}$ and $\hat{\mathbf{s}}$. That leaves four unknowns (the in-plane angle of $\hat{\mathbf{t}}$, $x$, $y$ and $M$) and three equations, so a one-parameter family of trajectories fits the timing and directions exactly. This is the single-array ambiguity noted in [4]. Method A selects one member by assuming $\hat{\mathbf{t}} = \hat{\mathbf{m}}$; Method B selects one with amplitude.
-
-A calibration-free alternative follows from the same structure. For each candidate $M$, the family fixes $\hat{\mathbf{t}}$, $x$ and $y$, and hence the miss distance $b = y\beta/M$. The predicted N-wave duration $T_N(M, b, L_b)$ can then be compared with the measured one. Because $T_N$ is a time, not a level, this needs no absolute calibration, only the caliber's length class. We propose it for the processor; it has not been implemented or tested.
+The vector range equation removes calibration from range. It does not make the Mach number observable. With one array, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ and $\Delta t$ fix $d$, and $d\,\hat{\mathbf{m}} = x\hat{\mathbf{t}} + y\hat{\mathbf{s}}$ confines $\hat{\mathbf{t}}$ to the plane of $\hat{\mathbf{m}}$ and $\hat{\mathbf{s}}$. That leaves four unknowns (the in-plane angle of $\hat{\mathbf{t}}$, $x$, $y$ and $M$) and three equations, so a one-parameter family of trajectories fits the timing and directions exactly. This is the single-array ambiguity noted in [4]. A drag model removes it: muzzle velocity and decay length are known per calibre, so the Mach number at emission follows from the path length. The remaining unknown is the calibre, which the N-wave duration and peak select. $T_N$ is a time, not a level, so this part needs no absolute calibration. The fit of Section 3.4 uses both, weighting the peak loosely.
 
 ### 8.2 Ballistics Limit Range
 
-Section 7.4 shows that once the bullet decelerates, the range error of the constant-speed equation exceeds the specification by a wide margin, while the measured timing errors amount to at most 0.05 % of $\Delta t$. Better timing therefore cannot improve range; a better ballistic model can. The array observes only the local Mach number at the emission point, the N-wave, the directions and the delay. Muzzle velocity and drag are never observed, so the range solver needs a ballistic table (muzzle velocity and decay length per caliber class) that belongs to the detector and comes from independent published data [26]. The planned solver is a one-dimensional search along $\hat{\mathbf{n}}$, per caliber class, for the shooter distance whose forward model reproduces the measured $\Delta t$ and $\hat{\mathbf{s}}$. Its test must use generator drag values that deliberately differ from the detector's table, for example a decay length changed by ±20 %. Otherwise the test measures only the solver's numerics.
+Once the bullet decelerates, the constant-speed equation exceeds the range target by a wide margin, both in simulation (Table 15) and on real recordings (34 % RMS). Measured timing errors, by contrast, are a small fraction of $\Delta t$. Better timing therefore cannot improve range; a better ballistic model can. The array observes only the local Mach number at the emission point, the N-wave, the directions and the delay. Muzzle velocity and drag are never observed, so the range solver needs a ballistic table that belongs to the detector and comes from independent published data [26]. With such a table, the drag-aware fit reached 3.6 % RMS on the real recordings at 300–764 m. Its residual error follows the table: the library reproduces measured delays within ±1 % for 5.56 mm but 3.5–7 % short for 7.62×39. Manufacturer data for the ammunition actually used would tighten it.
 
-### 8.3 What the Simulation Establishes
+### 8.3 What the Tests Establish
 
-The simulation establishes that the hardware logic is correct (bit-exact at every block), that it meets its throughput and latency budgets with large margin, and that its detection logic is robust to the modest mismatches tested. It does not establish performance in the field. The generator is free-field and direct-path only. Its noise is white and spatially uncorrelated, without wind noise, traffic or other impulsive sources. Its ADC stage scales each recording to its own peak, so clipping cannot occur. The detector thresholds, especially the N-wave qualification limits and the PHAT bands, were chosen from measurements on generated signals. The mismatch scenarios show that they are not brittle, but real recordings are the final check.
+The simulations establish that the hardware logic is correct (bit-exact at every block, also on real recordings), that it meets its throughput and latency budgets with large margin, and that it closes timing at 100 MHz on the target device. The equivalence tests establish that the hardware's continuous, causal Stage 1 finds the same shots as the offline reference.
+
+The real recordings establish that the reference detector works on a fielded sensor at 88–764 m, with bursts and strong terrain echoes. They do not establish field performance in general, for three reasons. The Stage-1 thresholds were tuned on the same development set, so its numbers are optimistic. The synthetic distances are derived from three of the same shots. And all real recordings come from one sensor type on one kind of site. An independent test set and a field trial with the project's own array remain necessary.
 
 ### 8.4 Relation to Existing Systems
 
-PILAR reports ±2° azimuth and ±5° elevation with two arrays [4]. Boomerang uses a single mast-mounted array on a vehicle [8]. The simulated blast bearing errors here, at most 0.60° in azimuth and 0.75° in elevation over 50–1500 m, exclude heading reference, wind, real front-end mismatch and microphone placement, which Section 5.3 allocates separately. They show that the signal processing and its fixed-point implementation are not the limiting factor, not that the complete system would beat a fielded one. A fair comparison requires the field trial of Section 7.7.
+PILAR reports ±2° azimuth and ±5° elevation with two arrays [4]. Boomerang uses a single mast-mounted array on a vehicle [8]. With a single PILAR-V sensor (0.36 m aperture), the reference detector reached 2.28° RMS in azimuth and 2.0° RMS in elevation against the survey on the development set. These figures include the real sensor, site, weather and survey errors, with one fitted heading offset. They are of the same order as the published two-array figures. A like-for-like comparison would need the same shots processed by both systems.
 
 ---
 
@@ -718,34 +763,31 @@ PILAR reports ±2° azimuth and ±5° elevation with two arrays [4]. Boomerang u
 
 **Limitations.**
 
-- All quantitative results are from simulation with the generator of Paper 1; no real-recording or field result exists yet.
-- The hardware has not been compiled with the vendor tools, so timing closure and final resource use are unverified.
-- Shockwave direction, range, Mach number and caliber are not yet scored on the hardware path.
-- The reference detector lacks a minimum noise floor, inverts an N-wave model that differs from the Whitham far-field laws, solves directions from three pairs only, and uses a range bracket that can fail at short range.
-- The caliber library has two entries with shared constants.
-- The reverberation experiments used a reverberation model that is not representative of open-field gunfire.
+- The real-recording results come from a development set that was also used to tune Stage 1, and from one sensor type.
+- No part of the hardware has run on a board. The processor software beyond reading the mailbox is not written, so directions, range and calibre are not yet produced on the hardware path.
+- The Stage-1 times on the hardware have 20 µs resolution. They only place windows, but the onset-guided shockwave TDOA of the reference detector needs per-channel onsets, which the hardware does not yet deliver.
+- The `local_prom` feature used by the latest Python shot-assembly rules is not yet in the hardware event record.
+- The hardware has no clip flag, and the ADC interface is not built; replay from SDRAM is the only source.
+- Absolute amplitude calibration of the real recordings is estimated, not measured.
 
 **Future work.**
 
-1. **Milestone C:** control registers, result mailbox, and processor software with sub-sample refinement, closure-based outlier rejection, per-event-type peak-to-sidelobe thresholds, least-squares directions, shockwave-to-blast association for bursts, and a blast-only path for subsonic shots.
-2. A drag-aware range solver using the vector equation and a detector-owned ballistic table, tested against deliberately mismatched generator drag.
-3. Calibration-free Mach estimation from the N-wave duration (Section 8.1), and an expanded, independently sourced caliber library.
-4. Bring the reference detector into line with the hardware: `noise_min`, PHAT band masks, windowed-sinc refinement, least squares over six pairs, and the corrected range bracket.
-5. **Milestone D:** AD7606B simultaneous-sampling interface, a front end with a ≤ 2 Hz coupling corner, a 4th-order 25 kHz anti-alias filter and a ≥ 10 MHz op-amp, per-channel delay calibration through `fe_cond`, and GNSS pulse-per-second timestamping.
-6. A field trial with a surveyed array and shooter positions, logged weather, and the metrics of Section 6.4, together with the public-dataset evaluation of Table 15.
-7. Wind compensation from an anemometer, and the multi-array configuration needed to resolve the trajectory unambiguously [4].
+1. **Milestone C:** processor software on the Nios V/g (or the HPS) with shot assembly, sub-sample refinement, closure-based retries, least-squares directions and the single-precision drag fit; then the complete chain on a board, replaying the Cipatat recordings from SDRAM.
+2. Per-channel onsets and the `local_prom` feature in the hardware event record.
+3. **Milestone D:** a simultaneous-sampling ADC interface, a front end with a ≤ 2 Hz coupling corner, a 4th-order 25 kHz anti-alias filter and a ≥ 10 MHz op-amp, per-channel delay calibration through `fe_cond`, and GNSS pulse-per-second timestamping.
+4. An independent real test set, and a field trial with a surveyed array and shooter positions, logged weather, and the metrics of Section 6.3.
+5. Manufacturer ballistic data for the ammunition in use, and wind compensation from an anemometer.
+6. The multi-array configuration needed to resolve the trajectory without a ballistic model [4].
 
 ---
 
 ## 10. Conclusion
 
-This paper presented the detection side of an open, single-array gunshot locator. The reference detector finds shockwave and muzzle-blast onsets blindly, measures six TDOAs per event with GCC-PHAT, and turns them into a bullet direction, a shooter bearing and a range. Its range equation was shown to be identical to the PILAR vector form $d = c\,\Delta t/(1 - \hat{\mathbf{m}}\cdot\hat{\mathbf{s}})$, which needs neither Mach number nor miss distance and therefore removes amplitude calibration from range. The same analysis shows that one array cannot observe the Mach number from timing and directions alone.
+This paper presented the detection side of an open, single-array gunshot locator. The reference detector classifies shockwave and blast events by their own features, assembles shots and bursts by pairing each shockwave with its blast, measures six TDOAs per event by band-limited cross-correlation, and fits range and calibre with a drag-aware model and its own sourced ballistic library. Its constant-speed range equation was shown to be identical to the PILAR vector form $d = c\,\Delta t/(1 - \hat{\mathbf{m}}\cdot\hat{\mathbf{s}})$. Bullet deceleration makes that equation overestimate range by tens of percent, in simulation and on real recordings. On nine test-range recordings from a PILAR-V sensor, the detector found every round, located the shooter within 2.28° RMS in azimuth, chose the calibre category right in 9 of 9 recordings, and estimated range within 3.6 % RMS at 300–764 m.
 
-The real-time FPGA architecture runs the time-critical part continuously at 4 × 100 kHz on a Cyclone V SoC. Simulation drove three additions that the offline algorithm did not need: N-wave qualification of shockwave candidates, held and latched blast detection, and event masks for burst fire and short range. Verified bit-exact against Python models over 15 generator scenarios from 50 to 1500 m, the design computes all six correlations of an event in 0.65 ms with a fixed-point error below 0.2 µs, keeps per-pair TDOA errors at 2–7 µs for the shockwave and 4–12 µs for the blast, and holds the blast bearing within 0.75° except at the 13 dB SNR edge. It uses about a quarter of the device.
+The real-time FPGA architecture runs the event classifier continuously at 50 kHz, computes band-weighted correlations for every event in 0.71 ms, and hands events and lag windows to a soft processor through a mailbox. It is bit-exact against its Python models, finds the same shots as the reference on 8 of 9 real and 36 of 38 synthetic-distance recordings, and closes timing at 100 MHz on a Cyclone V SX with 52 % of the logic and 68 % of the block memory. The processor software, the hardware front end and a field trial with the project's own array (`[ ]`) complete the system and will be reported separately.
 
-The largest remaining error is not in the signal processing. Bullet deceleration makes the constant-speed range equation overestimate range by tens of percent beyond a few hundred metres, even with perfect measurements, so the next step is a drag-aware solver with the detector's own ballistic table. The processor software, the hardware front end, and validation on real recordings (`[ ]`) complete the system and will be reported separately.
-
-**Code availability.** All code, configuration and verification scripts are available at https://github.com/rizki-ap/GSL (commit `7b8a632`). The simulations are reproduced with `make` in `verilog/corr` (correlation engine, Milestone A) and `verilog/core` (continuous chain, Milestone B); see `verilog/docs/SIMULATION.md`. At commit `7b8a632` these folders were `verilog/gcc_engine` and `verilog/stream`.
+**Code availability.** All code, configuration and verification scripts are available at https://github.com/rizki-ap/GSL (commit `cb63b33`). The simulations are reproduced with `make` in `verilog/corr` (correlation engine), `verilog/detect` (Stage 1), `verilog/core` (continuous chain) and `verilog/soc` (processor interface). The Quartus builds use `verilog/quartus/syn_check.tcl`. See `verilog/docs/SIMULATION.md` and `verilog/docs/implementation_report.md`.
 
 ---
 
@@ -811,20 +853,24 @@ The largest remaining error is not in the signal processing. Bullet deceleration
 
 [30] Cadre Research Labs, "Gunshot audio recordings," [Online]. Available: https://cadreforensics.com/audio/ *(verify title and access date)*
 
+[31] Altera Corporation, "Nios V processor reference manual." *(verify revision)*
+
+[32] Terasic Technologies, "DE10-Nano user manual." *(verify revision)*
+
 ---
 
 ## Pre-submission checklist (delete this section)
 
-1. **Real data (§7.7, abstract, §10):** fill Tables 15–16 and every `[ ]`. Describe the field-trial setup (array survey, synchronization, weather, shooter ground truth).
-2. **Regenerate simulation results (§7.1–7.5)** from a tagged commit and archive the logs; the values here were transcribed from the repository's readme files.
-3. **Score the rest of the pipeline:** shockwave direction, range (vector form), Mach and caliber on the hardware path (§6.4).
-4. **Reference detector fixes** before quoting any Python numbers: `noise_min` (§7.6), range bracket at $r = b/\beta$ (§2.4), six-pair least squares, PHAT band masks, N-wave qualification and peak-to-peak $T_N$ (§7.6). Then regenerate Fig. 1(f).
-5. **N-wave model (§2.5):** resolve the $b^{-1/2}$ / $b^{1/2}$ laws in Method B against Whitham's $b^{-3/4}$ / $b^{1/4}$.
-6. **Bullet library (§3.1):** replace the detector's bullet constants with independently sourced values.
-7. **Reverberation (§7.6):** fix the generator's reverberation model and redo the deconvolution experiment, or drop the claim.
-8. **Conical-front error (§2.3):** quantify the plane-wave error for the shockwave at small miss distances.
-9. **Platform naming:** `python/project.md` mentions a DE10-Nano and the ADS8688 as simultaneous-sampling; the hardware documents use the DE10-Standard and note that the ADS8688 is multiplexed. Make the repository consistent with §4.1 and §5.3.
-10. **Vendor tools:** run Quartus synthesis and timing analysis at 100 MHz; replace the Yosys estimates in Table 6.
-11. **Targets (§5.1):** confirm latency and burst-rate requirements; state clearly that the PILAR table is for two arrays.
-12. **References:** verify every entry marked *(verify)*; check [10], [13], [15] and [29] in particular. Citations are numbered in order of first appearance.
-13. **Figures:** Fig. 2 reuses `gsl_geometry.svg` from Paper 1; confirm that it renders next to this file, or redraw with $d$, $x$, $y$, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ labelled.
+1. **Permission for the Cipatat recordings (§6.1, §7.1–7.3):** they come from a military test range. Obtain written permission to publish results, sensor details and the site name, or anonymize them.
+2. **Independent test set:** the Cipatat development set was used to tune Stage 1. Hold out recordings (or obtain new ones) and report them separately from the development results.
+3. **Field trial (§7.9, abstract, §10):** fill Tables 17–18 and every `[ ]`. Describe the array survey, synchronization, weather and shooter ground truth.
+4. **Regenerate all results** from a tagged commit and archive the logs; the values here were transcribed from `python/project.md`, `sound/*/metadata.md` and `verilog/*/readme.md`. In particular, rerun Table 11 in one pass so that azimuth, elevation and range come from the same pipeline version (the elevation figure is from an earlier check).
+5. **Fig. 1:** regenerate the worked example with the current pipeline (xcorr TDOA, drag fit), and add `fig_decoding_overview.png` to `publication/` (it is referenced but not in the folder).
+6. **Run on a board:** Milestone C software on the Nios V/g, then replay the Cipatat recordings from SDRAM and compare with Table 13.
+7. **Hardware gaps:** per-channel onsets and `local_prom` in the event record (§9).
+8. **Range bracket (§2.4):** start the constant-speed bracket at $r = b/\beta$ or remove the `constant` option.
+9. **Conical-front error (§2.3):** quantify the plane-wave error for the shockwave at small miss distances.
+10. **Platform naming:** `python/project.md` "On the Horizon" still names a DE10-Nano with its multiplexed ADC as the hardware target; make it consistent with §4.1 and §5.3.
+11. **Targets (§5.1):** confirm the latency and burst-rate requirements with the user; state clearly that the PILAR table is for two arrays.
+12. **References:** verify every entry marked *(verify)*, in particular [10], [13], [15], [29], [31] and [32]. Renumber in order of first appearance ([31] and [32] are cited in Section 4 but numbered last).
+13. **Figures:** Fig. 2 reuses `gsl_geometry.svg` from Paper 1; confirm that it renders next to this file, or redraw with $d$, $x$, $y$, $\hat{\mathbf{m}}$, $\hat{\mathbf{s}}$ labelled. Consider replacing the Mermaid Fig. 4 with the block diagram in `verilog/docs/img/impl_architecture.png`.
