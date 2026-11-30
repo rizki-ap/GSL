@@ -1,13 +1,9 @@
 Sound Dataset from multiple gunshot for Algorithm development
 
 - https://cadreforensics.com/audio/download/
-- https://zenodo.org/records/7004819
+- Kabealo -> https://zenodo.org/records/7004819 ; desc-> https://www.sciencedirect.com/science/article/pii/S235234092300210X
 - https://data.jrc.ec.europa.eu/dataset/011799a6-80c1-4416-ae15-17116e2fc32f#description
-
-- https://zenodo.org/records/22286299 (C3GD)
-
-- Kabealo (Zenodo record 7004819) collection setup : https://www.sciencedirect.com/science/article/pii/S235234092300210X
-
+- C3GD : https://zenodo.org/records/22286299 
 
 ## Folders (Nov 2026)
 
