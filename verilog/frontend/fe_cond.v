@@ -20,19 +20,22 @@
 //  Latency: constant 4 samples on every channel. x_ts = src_ts - 4 is the
 //  input-sample index the output corresponds to.
 //
-//  Timing: sequential over the 4 channels, 16 cycles each. The coefficient
-//  ROM has a registered address and a registered output (2-cycle latency):
+//  Timing: sequential over the 4 channels, 17 cycles each. The coefficient
+//  ROM has a registered address and a registered output (2-cycle latency);
+//  ROM and history read data are registered once more before the multiplier:
 //    t = 14     gain operands (registered)
 //    t = 15     gain product (registered; own multiplier)
 //    t = 0      round / saturate the gained sample, shift history, address tap 0
 //    t = 1      address tap 1
-//    t = 2..10  acc += c[t-2] * g[n-(t-2)], address tap t (t <= 8)
-//    t = 11     round, saturate -> y
-//    t = 12     DC blocker accumulator
-//    t = 13     round, saturate -> z, store
-//  -> 64 cycles + 1 per frame (frame = 1000 cycles).
+//    t = 2      (multiplier operands still filling)
+//    t = 3..11  acc += c[t-3] * g[n-(t-3)]; address tap t at t = 2..8
+//    t = 12     round, saturate -> y
+//    t = 13     DC blocker accumulator
+//    t = 16     round, saturate -> z, store
+//  -> 68 cycles + 1 per frame (frame = 1000 cycles).
 //  (v3, timing: the gain and the final step were split over several cycles;
-//   same results.)
+//   v4, timing: ROM / history data registered before the multiplier (the
+//   M10K output went straight into multiply + accumulate); same results.)
 //  Rounding: convergent (round-half-to-even) everywhere.
 //
 //  Implementation (area-optimised, v2): the 4 x 9 sample history lives in a
@@ -106,7 +109,7 @@ module fe_cond #(
 
     reg        busy, fin;
     reg [1:0]  c;
-    reg [3:0]  t;
+    reg [4:0]  t;
     reg [63:0] in_data, in_ts;
     reg signed [43:0] acc;
     reg [71:0] outv;
@@ -144,18 +147,18 @@ module fe_cond #(
         gp <= ga * gb;
     end
     wire signed [17:0] g_new = sat18(rconv(gp, 14));
-    // filter taps at t = 2..10
-    wire signed [17:0] m_a   = coef;
-    wire signed [17:0] m_b   = hq;
+    // filter taps: operands registered once more (timing), accumulated at t = 3..11
+    reg  signed [17:0] m_a, m_b;
+    always @(posedge clk) begin m_a <= coef; m_b <= hq; end
     wire signed [35:0] m_p   = m_a * m_b;
 
     // history: write the new sample at slot wp+1 at t = 0; read tap k at t = k+1
-    assign hwe = busy && (t == 4'd0);
+    assign hwe = busy && (t == 5'd0);
     assign hwa = {c, wp + 4'd1};
     assign hwd = g_new;
-    always @* hra = {c, wp + 4'd1 - (t - 4'd1)};
+    always @* hra = {c, wp + 4'd1 - (t[3:0] - 4'd1)};
 
-    // final steps (t = 11, 12, 13)
+    // final steps (t = 12, 13, 16)
     reg  signed [17:0] y_fin;
     reg  signed [39:0] d_fin;
     wire signed [39:0] dy    = y_fin - yprev[c];
@@ -184,26 +187,26 @@ module fe_cond #(
                     in_ts   <= src_ts;
                     busy    <= 1'b1;
                     c       <= 2'd0;
-                    t       <= 4'd14;
+                    t       <= 5'd14;
                 end
-            end else if (t == 4'd14) begin           // gain operands
-                t <= 4'd15;
-            end else if (t == 4'd15) begin           // gain product
-                t <= 4'd0;
-            end else if (t == 4'd0) begin            // gain; history write; ROM tap 0
+            end else if (t == 5'd14) begin           // gain operands
+                t <= 5'd15;
+            end else if (t == 5'd15) begin           // gain product
+                t <= 5'd0;
+            end else if (t == 5'd0) begin            // gain; history write; ROM tap 0
                 rom_addr   <= taddr2(4'd0);
                 acc        <= 44'sd0;
-                t          <= 4'd1;
-            end else if (t == 4'd1) begin
+                t          <= 5'd1;
+            end else if (t == 5'd1) begin
                 rom_addr <= taddr2(4'd1);
-                t        <= 4'd2;
-            end else if (t == 4'd11) begin
+                t        <= 5'd2;
+            end else if (t == 5'd12) begin
                 y_fin <= sat18(rconv(acc, 16));
-                t     <= 4'd12;
-            end else if (t == 4'd12) begin
+                t     <= 5'd13;
+            end else if (t == 5'd13) begin
                 d_fin <= dacc[c] + (dy <<< 13) - (dacc[c] >>> 13);
-                t     <= 4'd13;
-            end else if (t == 4'd13) begin
+                t     <= 5'd16;
+            end else if (t == 5'd16) begin
                 dacc[c]  <= d_fin;
                 yprev[c] <= y_fin;
                 outv[71 - 18*c -: 18] <= cfg_dcblk_en ? z_fin : y_fin;
@@ -213,10 +216,10 @@ module fe_cond #(
                     wp   <= wp + 4'd1;
                 end
                 c <= c + 1'b1;
-                t <= 4'd14;
-            end else begin                           // t = 2 .. 10
-                acc <= acc + m_p;
-                if (t <= 4'd8) rom_addr <= taddr2(t);
+                t <= 5'd14;
+            end else begin                           // t = 2 .. 11
+                if (t >= 5'd3) acc <= acc + m_p;
+                if (t <= 5'd8) rom_addr <= taddr2(t[3:0]);
                 t <= t + 1'b1;
             end
         end
