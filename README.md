@@ -2,12 +2,12 @@
 research about implementation of Gunshot Locator 
 
 Product Reference : 
-1. PILAR-V. Link :
-2. Boomerang
+1. PILAR-V. -> https://www.metravib-defence.com/products/our-solutions/pilar-vehicle-protection/
+2. Boomerang -> https://milcom-security.com/wp-content/uploads/BoomerangGeneral-102010-5.pdf
 
 Publication Reference : 
 - main : https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
-- other in /reference
+- other in /publication/reference
 
 Gunshot Recording Dataset :
 - https://zenodo.org/record/7004819 ; Publication : https://doi.org/10.1016/j.dib.2023.109091
