@@ -13,10 +13,15 @@ Publication Reference :
 
 Gunshot Recording Dataset :
 - https://zenodo.org/record/7004819 ; Publication : https://doi.org/10.1016/j.dib.2023.109091
-- https://cadreforensics.com/audio/
-- data in /sound (Cipatat_ori, Cipatat_clean, NIJ, Kabealo, Cadre; see sound/readme.md)
+- Cadre -> https://cadreforensics.com/audio/
+- NIJ ->
+- Local-colected -> 
+- dataset in /sound (see sound/readme.md)
 
 Target Implementation Component Data :
+- Microphone : GRAS, mems, 
+- ADC : 24-bit, 4-chan, 100ksps simultanous-sampling
+- Processor : ARM-9, DSP co-processor
 - in /devices
 
 Python Algorithm : (/python)
