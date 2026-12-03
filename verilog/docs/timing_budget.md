@@ -3,7 +3,7 @@
 - **Target platform:** Terasic DE10-Standard (Cyclone V SX 5CSXFC6D6F31C6: FPGA fabric + dual-core Cortex-A9 HPS)
 - **Reference product:** PILAR-V
 - **Derived from:** `python/det_config.ini`, `python/gen_config.ini`, `python/project.md`, `verilog/`, `reference/Pilar Accoustic Gunshot 2004.pdf`
-- **Version:** 2026-11-16 (v3: the FPGA follows the current Python detector — `s1fe` Stage 1 and xcorr Stage 2; §3, §5, §6 updated). v2 2026-10-09: measured values from Milestones A and B; v1 2026-10-08: pre-implementation estimate.
+- **Version:** 2026-11-16 (v3: the FPGA follows the current Python detector — `det` Stage 1 and xcorr Stage 2; §3, §5, §6 updated). v2 2026-10-09: measured values from Milestones A and B; v1 2026-10-08: pre-implementation estimate.
 
 Items marked **(verify)** are assumptions, not sourced figures. Values marked **measured** come from the bit-exact simulations in `verilog/`. **Note:** the accuracy, burst and range results of §4.3, §7, §8 and §10 were measured in v2 (threshold detectors `sw_det` / `mb_det`, GCC-PHAT, generator scenarios). They have not been re-measured with the v3 path, which so far is verified on Cipatat recordings (bit-exact, and TDOAs against `gs_det_tdoa.py`; `fpga_blocks.md` §6).
 
@@ -18,8 +18,8 @@ Items marked **(verify)** are assumptions, not sourced figures. Values marked **
 | Δt (SW → MB) error budget | ≤ max(0.5 ms, 0.5 % of Δt) (v1: 0.5 ms; §4.4). **Measured** worst: 0.77 ms at 1500 m = 0.03 % |
 | FFT size | 2048 for both paths: SW at 100 kHz, MB decimated to 20 kHz |
 | FPGA compute per job | **Measured** 71.5k cycles = 0.71 ms @ 100 MHz, xcorr (v2 GCC-PHAT 65.2k; budget 2 ms). One SW job per SW event, two MB jobs (bands A, B) per MB event |
-| Event latency (Stage 1) | `s1fe` reports an event ≥ 48 ms after its peak (look-ahead of its features) |
-| Processing after MB window closes | ≥ 48 ms (`s1fe`) + 2 × 0.71 ms + processor ≈ 67 ms (estimate) |
+| Event latency (Stage 1) | `det` reports an event ≥ 48 ms after its peak (look-ahead of its features) |
+| Processing after MB window closes | ≥ 48 ms (`det`) + 2 × 0.71 ms + processor ≈ 67 ms (estimate) |
 | Burst capability | **Measured** 900 rpm: 8 of 8 shots, 2.0 % engine load, no late jobs |
 | Range coverage | **Measured** in simulation: 50–1500 m (§10) |
 | Range accuracy | Dominated by bullet drag, not timing: a drag-aware range solver is required (§4.4) |
@@ -158,7 +158,7 @@ Below α ≈ 25° the formula is ill-conditioned regardless of hardware: the sho
 
 **Δt allocation (v2): ≤ max(0.5 ms, 0.5 % of Δt).** The 0.5 ms floor keeps < 3 % at 50 m for α ≥ 30°. At long range a fixed 0.5 ms is needlessly strict: Δt enters range as δd/d = δΔt/Δt, so 0.5 % of Δt stays about 60× inside the ±30 % spec. v1 used a flat 0.5 ms, which the 1000–1500 m scenarios "failed" with range errors of only 0.03 %.
 
-Constant delays are removed in the FPGA: `fe_cond` reports `x_ts` (4-sample latency removed) and `mb_decim` reports `y_ts` (31-sample group delay removed), so SW and MB timestamps compare directly.
+Constant delays are removed in the FPGA: `filt_cond` reports `x_ts` (4-sample latency removed) and `filt_mb_dec5` reports `y_ts` (31-sample group delay removed), so SW and MB timestamps compare directly.
 
 **Measured MB onset bias vs range** (weaker, smoother blasts are detected later; SW onsets are within −50 … 0 µs):
 
@@ -199,7 +199,7 @@ v2 (GCC-PHAT) used 3 + 15 ms (1800) and 6 + 80 ms (1720).
 
 Decimating the MB path by 5 is safe because MB energy is below ~1 kHz (PILAR: < 500 Hz at hundreds of metres). One FFT engine size (2048) serves both events. Avoiding circular wrap within ± max_lag requires NFFT ≥ window + max lag, which both paths satisfy.
 
-**Overlapping events (v3).** The masks of v2 are gone. The Python detector, and so the FPGA, uses short windows; when another event falls into an MB window the pair TDOAs stop adding up, and the processor retries with ½ and ¼ of the window (processor jobs, `soc/c1_interface.md`).
+**Overlapping events (v3).** The masks of v2 are gone. The Python detector, and so the FPGA, uses short windows; when another event falls into an MB window the pair TDOAs stop adding up, and the processor retries with ½ and ¼ of the window (processor jobs, `docs/c1_interface.md`).
 
 ---
 
@@ -215,9 +215,9 @@ One 4-channel sample frame arrives every 10 µs = 1000 clock cycles.
 |---|---|---|---|
 | `adc_if` (Milestone D) | ≤ 500 per frame (budget) | conversion + readout ≤ 5 µs | Replaced by `replay_src` in simulation |
 | `timebase` | — | 0 | 64-bit frame index |
-| `fe_cond` | 49 per frame | 4 samples, constant | 9-tap delay trim, DC blocker; `x_ts` corrected |
-| `s1fe` | ≈ 620 per frame (stream) + 30–60k per candidate (features) | event ≥ 48 ms after its peak | Stage-1 classifier; sets the minimum `FRAME_DIV` ≈ 700 |
-| `mb_decim` | 263 per 5 frames | 31 samples (0.31 ms), constant | `y_ts` corrected; one sequential MAC |
+| `filt_cond` | 49 per frame | 4 samples, constant | 9-tap delay trim, DC blocker; `x_ts` corrected |
+| `det` | ≈ 620 per frame (stream) + 30–60k per candidate (features) | event ≥ 48 ms after its peak | Stage-1 classifier; sets the minimum `FRAME_DIV` ≈ 700 |
+| `filt_mb_dec5` | 263 per 5 frames | 31 samples (0.31 ms), constant | `y_ts` corrected; one sequential MAC |
 | `sw_ring` / `mb_ring` | 1 write per frame / per 5 frames | — | 82 ms / 205 ms of history |
 | `evt_sched` | every cycle | release at window end; dispatch within a few cycles | deadline margin 16 samples |
 
@@ -225,11 +225,11 @@ One 4-channel sample frame arrives every 10 µs = 1000 clock cycles.
 
 | Step | Cycles | @ 100 MHz |
 |---|---|---|
-| `gcc_loader` (ring → Z0, Z1, Tukey taper) | 2,053 | 21 µs |
-| 2 × FFT (`fft2048`, DIT, bit-reversed input) | 2 × 11,321 | 226 µs |
-| `xspec` XCORR (2 passes; PHAT 1 pass: 6,167) | 12,334 | 123 µs |
+| `xc_loader` (ring → Z0, Z1, Tukey taper) | 2,053 | 21 µs |
+| 2 × FFT (`fft_2048`, DIT, bit-reversed input) | 2 × 11,321 | 226 µs |
+| `xc_xspec` XCORR (2 passes; PHAT 1 pass: 6,167) | 12,334 | 123 µs |
 | 3 × IFFT | 3 × 11,321 | 340 µs |
-| `peak_search` (lag window ±(L+16)) | 494 (SW) / 130 (MB) | 5 / 1 µs |
+| `xc_peak` (lag window ±(L+16)) | 494 (SW) / 130 (MB) | 5 / 1 µs |
 | **Job total** | **71,492 (SW) / 71,128 (MB)** | **0.71 ms** |
 
 v1 estimated 88k cycles. The FFT avoids the bit-reverse pass (producers write bit-reversed), the loader writes both packed buffers per cycle, and peak search reads all three correlation buffers in parallel. Two back-to-back jobs: 1.30 ms.
@@ -238,8 +238,8 @@ v1 estimated 88k cycles. The FFT avoids the bit-reverse pass (producers write bi
 
 | Resource | v2 (Milestone B, measured) | v3 (estimate, `fpga_blocks.md` §5) | Available |
 |---|---|---|---|
-| LUTs | ≈ 19,800 (≈ 10–13k ALMs) | not synthesised (`s1fe` adds its stream and feature engines) | 41,910 ALMs |
-| M10K | 133 (24 %) | ≈ 420 (75 %): `s1fe` rings ≈ 230, `sw_ring` 8192 | 553 |
+| LUTs | ≈ 19,800 (≈ 10–13k ALMs) | not synthesised (`det` adds its stream and feature engines) | 41,910 ALMs |
+| M10K | 133 (24 %) | ≈ 420 (75 %): `det` rings ≈ 230, `sw_ring` 8192 | 553 |
 | DSP blocks | ≈ 16 | ≈ 31 | 112 |
 
 v1 estimated about 115 M10K, 48 DSP and about 9k ALMs. The optimisation moved delay lines and histories into RAM, shared multipliers, and serialised the decimator, with byte-identical behaviour (`fpga_blocks.md` §5).
@@ -250,7 +250,7 @@ v1 estimated about 115 M10K, 48 DSP and about 9k ALMs. The optimisation moved de
 |---|---|---|---|
 | Lag window — SW (L 114 + E 16) | 6 × 261 × 32 bit = 6.3 kB | mailbox, CPU reads | 1 ms |
 | Lag window — MB (L 23 + E 16), 2 bands | 2 × 6 × 79 × 32 bit = 3.8 kB | mailbox | 0.5 ms |
-| Event record (s1fe features, times) | 64 B | mailbox | — |
+| Event record (det features, times) | 64 B | mailbox | — |
 | Raw stream (optional, for logging) | 800 kB/s continuous | F2SDRAM DMA into HPS DDR3 | background |
 
 The FPGA raises one F2H interrupt per completed event.
@@ -300,7 +300,7 @@ Times from SW arrival at the array (t = 0). FPGA entries are **measured** (Miles
 
 - **Detection:** 8 of 8 SW and 8 of 8 MB events, every block bit-exact, no late jobs or overflow.
 - **Compute:** 2 jobs × 0.65 ms per 66.7 ms ≈ 2.0 % of the engine.
-- **Window overlap:** at 200 m, shot k+5's shockwave lands 9.5 ms after shot k's blast, inside its MB window. Without a mask that gave a 10° bearing error. **Implemented:** SW masks in MB windows (`evt_sched` + `gcc_loader`), bringing it to ≤ 0.33°. 5 masks were applied in the burst. Trimming the MB window (v1's suggestion) can't fix it at this range.
+- **Window overlap:** at 200 m, shot k+5's shockwave lands 9.5 ms after shot k's blast, inside its MB window. Without a mask that gave a 10° bearing error. **Implemented:** SW masks in MB windows (`evt_sched` + `xc_loader`), bringing it to ≤ 0.33°. 5 masks were applied in the burst. Trimming the MB window (v1's suggestion) can't fix it at this range.
 - **MB detector under burst:** `mb_det` arms once settled and stays armed (latched), and it runs continuously. Without the latch, 1 of 8 blasts was missed.
 - **Association** (up to `dt_max_s` / 66.7 ms ≈ 75 pending SW events) is still a processor task (Milestone C).
 
@@ -313,8 +313,8 @@ Times from SW arrival at the array (t = 0). FPGA entries are **measured** (Miles
 - [ ] `devices/readme.md`: MCP6002 (1 MHz GBW) → ≥ 10 MHz GBW op-amp (4.3.1). *(D)*
 - [ ] Onboard ADC: multiplexed 12-bit → external 16-bit simultaneous-sampling ADC. Milestone B also showed a ~40× level range between a 50 m and a 1500 m blast. *(D)*
 - [ ] `python/project.md`: ADS8688 is listed as simultaneous-sampling, but it is multiplexed. Simultaneous options: AD7606B, ADS8588S.
-- [x] `gcc_phat_top.v`, `peak_detector_tdoa.v`, `fft1024` (old RTL): superseded by `corr/`.
-- [x] FPGA detection path follows the current Python detector (v3): `s1fe` Stage 1, xcorr Stage 2 with the same bands and windows.
+- [x] `gcc_phat_top.v`, `peak_detector_tdoa.v`, `fft1024` (old RTL): superseded by `rtl/`.
+- [x] FPGA detection path follows the current Python detector (v3): `det` Stage 1, xcorr Stage 2 with the same bands and windows.
 - [ ] `python/gs_det_tdoa.py`: use the processor's windowed-sinc refinement instead of `resample`, so Python and FPGA use the same estimator (today they agree within a few 1/16-sample steps; `fpga_blocks.md` §6).
 - [ ] Onset-guided SW timing (`sw_timing = onset_guided`, Python default) is not in the FPGA: it needs per-channel SW onsets (`fpga_blocks.md` §8).
 - [x] Constant delays before Δt: compensated in the FPGA (`x_ts`, `y_ts`). *(Python side still open)*
