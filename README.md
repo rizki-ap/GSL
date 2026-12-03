@@ -4,6 +4,8 @@ research about implementation of Gunshot Locator
 Product Reference : 
 1. PILAR-V. -> https://www.metravib-defence.com/products/our-solutions/pilar-vehicle-protection/
 2. Boomerang -> https://milcom-security.com/wp-content/uploads/BoomerangGeneral-102010-5.pdf
+3. ThunderBullet -> https://www.iai.co.il/product/elo-5220p-thunderbullet/
+4. other -> https://en.wikipedia.org/wiki/Gunfire_locator
 
 Publication Reference : 
 - main : https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
@@ -11,10 +13,15 @@ Publication Reference :
 
 Gunshot Recording Dataset :
 - https://zenodo.org/record/7004819 ; Publication : https://doi.org/10.1016/j.dib.2023.109091
-- https://cadreforensics.com/audio/
-- data in /sound (Cipatat_ori, Cipatat_clean, NIJ, Kabealo, Cadre; see sound/readme.md)
+- Cadre -> https://cadreforensics.com/audio/
+- NIJ ->
+- Local-colected -> 
+- dataset in /sound (see sound/readme.md)
 
 Target Implementation Component Data :
+- Microphone : GRAS, mems, 
+- ADC : 24-bit, 4-chan, 100ksps simultanous-sampling
+- Processor : ARM-9, DSP co-processor
 - in /devices
 
 Python Algorithm : (/python)
