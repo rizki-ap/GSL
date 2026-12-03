@@ -1,8 +1,0 @@
-<internal_error>
-	<executable>quartus_map.exe</executable>
-	<sub_system>MEM</sub_system>
-	<error>*** Fatal Error: Out of memory in module quartus_map.exe (15589 megabytes used)</error>
-	<date>Sat Nov 28 22:19:19 2026</date>
-	<version>Version 24.1std.0 Build 1077 03/04/2025 SC Lite Edition</version>
-</internal_error>
-
