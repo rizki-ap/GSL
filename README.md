@@ -4,7 +4,8 @@ research about implementation of Gunshot Locator
 Product Reference : 
 1. PILAR-V. -> https://www.metravib-defence.com/products/our-solutions/pilar-vehicle-protection/
 2. Boomerang -> https://milcom-security.com/wp-content/uploads/BoomerangGeneral-102010-5.pdf
-3. other -> https://en.wikipedia.org/wiki/Gunfire_locator
+3. ThunderBullet -> https://www.iai.co.il/product/elo-5220p-thunderbullet/
+4. other -> https://en.wikipedia.org/wiki/Gunfire_locator
 
 Publication Reference : 
 - main : https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001903.pdf
