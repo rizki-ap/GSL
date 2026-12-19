@@ -140,7 +140,18 @@ Run order: `gs_det_signal_prepare.py` → `gs_det_tdoa.py` → `gs_det_shooter_l
 - **Ground reflection** (optional, `[ground]`): image-source method, constant
   reflection coefficient per event; calibrated on Cipatat (array 1.2–1.3 m
   above ground, reflected/direct shockwave ≈ 0.27).
+- **Blast over impedance ground (19 Dec 2026, `[ground] blast_model = impedance`):**
+  - **Model:** the reflected blast is filtered by the spherical-wave reflection coefficient Q(f) = Rp + (1 − Rp)·F(w) of a locally reacting porous ground (Delany–Bazley impedance, Weyl–van der Pol ground wave), not scaled by a constant. Q → +1 at low frequency, ≈ −1 at grazing incidence above a few hundred Hz, so most of the blast cancels.
+  - **Fit:** `flow_resistivity_kpa_s_m2 = 110` (grassland range 100–300) on the 8 Cipatat blast peaks, 300–764 m, array 1.25 m, gun 1.5 m, 20 Hz high-pass. Residual median −0.2 dB, 4.7 dB RMS, worst +8.1 dB (shot-05, braked .338) and −8.2 dB (shot-03, reference range 500 vs 431 m). Before: +21 dB median (×11), up to +31 dB.
+  - **Effect (5.56, array 2 m, gun 1.5 m):** −4 dB at 100 m, −13 dB at 200 m, −21 to −23 dB at 400–800 m, −17 dB at 2 km. Blast at 1.5–2 km is now 0.05–0.2 Pa, near the default noise.
+  - **Legacy:** `blast_model = constant` (or a missing key) reproduces the previous output bit-for-bit; the Cipatat utilities pin it. The shockwave reflection stays constant (0.33).
+  - **Not modelled:** refraction (wind, temperature gradients), turbulence, terrain and vegetation. Downwind or at night the real blast can be 10–20 dB stronger than this.
 - **Friedlander muzzle blast** with Hopkinson-Cranz cube-root scaling.
+- **Per-calibre blast source and directivity (18 Dec 2026):**
+  - **Model:** equivalent charge W(θ) = W90·(1 + e·cosθ)³, θ = angle between the bullet direction and the muzzle→sensor line; it reproduces the 30·lg(1 + e·cosθ) directivity law within about 1 dB.
+  - **Values:** `BLAST_LIBRARY` in `gs_gen_physic.py` (W90 fitted to measured source levels at 90°, e per weapon); `[muzzle_blast] w_g_tnt = auto`, `directivity_e = auto` pick them by calibre, a number overrides.
+  - **Legacy:** `w_g_tnt = 2.0`, `directivity_e = 0` (or an old .ini without the key) reproduces the previous output bit-for-bit; the Cipatat utilities pin this so the stored fitted scales stay valid.
+  - **Limit:** Cipatat shots point at the array (θ ≈ 2–7°), where 5.56 gives W ≈ 2.2 g, about the old 2 g. The excess there was propagation, fixed by the impedance ground (next item).
 - **Far-field blast shape (27 Nov 2026):**
   - **Rise time:** 1.4 µs per metre of range (10–90 %, on top of air absorption).
   - **N-wave fraction:** r / (r + 400 m), which deepens the negative phase.
@@ -417,9 +428,9 @@ no drag, 5.56 NATO, Tetrahedral-0,3 array 2.0 m above ground, gun 1.5 m above
 ground, 20 °C; Stage-1 ground truth, Nov 2026):
 - Shockwave: `T_N ≈ 0.181 ms`, `dP ≈ 168 Pa` at b = 10 m (Whitham; identical at
   1500 m — see Known Limitations #6)
-- Muzzle blast @ 200 m: `dP ≈ 52.8 Pa`, `t_pos ≈ 0.53 ms`; @ 1500 m: `dP ≈ 7.0 Pa`
-  (Kinney-Graham, extrapolated beyond its range: far too strong against Cipatat,
-  see `sound/Cipatat_clean/metadata.md`)
+- Muzzle blast @ 200 m: direct `dP ≈ 30.0 Pa`, `t_pos ≈ 0.55 ms` (5.56 auto source, θ ≈ 2.9°, W ≈ 2.23 g;
+  legacy 2 g omni: 28.4 Pa, 0.53 ms); with the impedance ground the received peak
+  (direct + reflected, `peak_with_ground_pa`) is ≈ 12.8 Pa (constant 0.9: 50.5 Pa). Dec 2026.
 - `Dt` @ 200 m: `≈ 324 ms`; @ 1500 m: `≈ 2.60 s`
 - True SW TDOA (pairs 0-1, 0-2, 0-3): `[-498.9, +19.5, +368.9] µs` (gun 0.5 m below the array; `[-466.7, +52.3, +401.8] µs` with both at the same height)
 - True MB TDOA (pairs 0-1, 0-2, 0-3): `[-27.0, -425.6, +446.9] µs`
@@ -438,9 +449,9 @@ ground, 20 °C; Stage-1 ground truth, Nov 2026):
 - Verilog/RTL prototyping of TDOA estimation and localization (in
   `/verilog`) — drafted in earlier sessions, not yet re-validated against
   the current Python pipeline's numbers.
-- A far-field muzzle-blast model calibrated on real recordings (the
-  Kinney-Graham blast is 3–90× too strong at 88–764 m) and blast directivity
-  from the NIJ data.
+- Blast propagation beyond flat impedance ground: refraction (wind and
+  temperature profiles) and turbulence. Source, directivity and ground are done
+  (Dec 2026); Cipatat blast peaks now within 4.7 dB RMS.
 - Making `mic_bandpass()` support genuinely different frequency responses
   per channel, not just per-channel gain/sensitivity (currently one shared
   filter for the whole array).
